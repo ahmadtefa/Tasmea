@@ -1,5 +1,5 @@
 /* tasmee service worker — shell cache + downloaded audio cache (offline mode). */
-const CACHE = 'tasmee-v16-4';
+const CACHE = 'tasmee-v16-5';
 const AUDIO = 'tas16-audio';
 const SHELL = [
   './',
