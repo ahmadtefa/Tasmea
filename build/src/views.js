@@ -22,6 +22,14 @@ function applyTheme(){
 }
 document.querySelectorAll('#setTheme button').forEach(b=>b.onclick=()=>{SET.theme=b.dataset.t;saveSet();applyTheme()});
 
+/* ---------- font size ---------- */
+function applyFont(){
+  document.body.classList.remove('fs-s','fs-m','fs-l');
+  document.body.classList.add('fs-'+(SET.font||'m'));
+  document.querySelectorAll('#setFont button').forEach(b=>b.classList.toggle('on', b.dataset.f===(SET.font||'m')));
+}
+document.querySelectorAll('#setFont button').forEach(b=>b.onclick=()=>{SET.font=b.dataset.f;saveSet();applyFont()});
+
 /* ---------- surah selectors ---------- */
 function fillSuraSel(){
   suraSel.innerHTML='';
@@ -64,7 +72,7 @@ function renderSettings(){
   $('setAutoNext').checked=!!SET.autoNext;
   $('setRepeatErr').checked=!!SET.repeatErr;
   $('setTaj').checked=!!SET.taj;
-  applyTheme();
+  applyTheme();applyFont();
   renderDlList();
   $('verLine').textContent='تسميع — نسخة '+APP_VER+' — يقارن الكلمات فقط ولا يتحقق من التجويد؛ راجع شيخًا لإتقان الأداء.';
 }
