@@ -1,0 +1,448 @@
+/* ================= session engine (ported from v15, generalized) ================= */
+const $ = id => document.getElementById(id);
+const suraSel = $('sura'), fromInp = $('from'), toInp = $('to');
+
+function suraData(i){ return SET.riwaya==='warsh' ? {n:Q[i].n, name:Q[i].name, a:WARSH[i]} : Q[i]; }
+function sname(i){ return Q[i].name.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/ٱ/g,'ا'); }
+function p3(n){ return String(n).padStart(3,'0'); }
+function hasTimings(){ return SET.riwaya==='hafs' && (RECITERS.hafs.find(r=>r.id===SET.reciterHafs)||{}).timings; }
+function timingsFor(suraIdx, ay){ return (TM[suraIdx]||[])[ay-1]; }
+
+/* words: [{t(display), n(norm), ay, sura(0-based)}]; session over a list of (sura, from, to) parts */
+let parts=[], words=[], st=null, rec=null, running=false, busy=false, rev=[], errCount=[], segs=[], tent=0,
+    showErr=-1, errTimer=null, sdone=0, errWord=false;
+let paused=false, restoreOffer=false, saveTimer=null, savedPos=-1;
+let autoPlay = true;
+let sessMode='tasmee';       // tasmee | test | final | mut | review
+let testHidden=false;        // text fully hidden (test/final)
+let assistAllowed=true;      // listen buttons allowed (false in final test)
+let wordTimes=[];            // commit timestamps per word idx (tajweed prototype)
+let sessStart=0, firstTryOk=0;
+
+const SKEY='tas16_session';
+function syncAutoPlay(){ autoPlay = (SET.mode!=='manual'); }
+
+function buildWords(){
+  words=[];
+  for(const p of parts){
+    const s = suraData(p.sura);
+    for(let i=p.from;i<=p.to;i++){
+      const txt = s.a[i-1]; if(!txt) continue;
+      txt.split(' ').filter(Boolean).forEach(w=>{ const n=norm(w); if(n) words.push({t:w,n,ay:i,sura:p.sura}); });
+    }
+  }
+}
+
+function load(){
+  if(!parts.length){
+    const si=+suraSel.value;
+    const s=suraData(si);
+    let f=Math.max(1,+fromInp.value||1), t=Math.min(s.a.length, Math.max(f,+toInp.value||f));
+    parts=[{sura:si,from:f,to:t}];
+  }
+  buildWords();
+  st=mk(words.map(w=>w.n)); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[];
+  firstTryOk=0; sessStart=0;
+  setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
+  setMsg(''); $('msg').classList.remove('pz');
+  clearSaved(); savedPos=-1;
+  renderStrip(); render();
+}
+
+function setMsg(t){ $('msg').textContent=t; }
+
+/* ---------- rendering ---------- */
+function renderStrip(){
+  const el=$('strip'); el.innerHTML='';
+  const ays=[]; let last=null;
+  words.forEach((w,i)=>{ const k=w.sura+':'+w.ay; if(k!==last){ays.push({k,i,sura:w.sura,ay:w.ay}); last=k;} });
+  ays.forEach((a,idx)=>{
+    const d=document.createElement('div'); d.className='seg'; d.dataset.k=a.k; d.title=sname(a.sura)+' '+a.ay;
+    el.appendChild(d);
+  });
+}
+function updStrip(){
+  const segsEl=$('strip').children;
+  let lastAy=null;
+  const ayState={};
+  words.forEach((w,i)=>{
+    const k=w.sura+':'+w.ay;
+    const a=ayState[k]||(ayState[k]={done:true,err:false});
+    if(!rev[i] && i>=st.pos) a.done=false;
+    if(errCount.some(e=>e.sura===w.sura&&e.ay===w.ay)) a.err=true;
+  });
+  for(const seg of segsEl){
+    const a=ayState[seg.dataset.k]; if(!a) continue;
+    seg.classList.toggle('done', a.done && (running||busy||paused||st.pos>=words.length));
+    seg.classList.toggle('err', a.err);
+  }
+  // current
+  const cw=words[Math.min(st.pos, words.length-1)];
+  for(const seg of segsEl) seg.classList.toggle('cur', !!(cw && seg.dataset.k===cw.sura+':'+cw.ay && (running||busy||paused)));
+  updAcc(); updStats();
+}
+function updAcc(){
+  const total=words.length; if(!total){ $('accPct').textContent='—'; $('ringFg').style.strokeDashoffset=100.5; return; }
+  const said=Math.max(st.pos, tent);
+  const pct = said>0 ? Math.round(100*(said-errCount.length)/said) : 100;
+  $('accPct').textContent = said>0 ? pct+'٪' : '—';
+  $('ringFg').style.strokeDashoffset = 100.5*(1-Math.max(0,Math.min(1,pct/100)));
+}
+function updStats(){
+  const said=Math.max(st.pos,tent);
+  const p=parts[0];
+  $('headstats').textContent = parts.length>1
+    ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''))
+    : (sname(p.sura)+' '+p.from+'–'+p.to+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''));
+}
+
+function render(){
+  let html='', lastKey=null;
+  const follow=(running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1;
+  words.forEach((w,i)=>{
+    const key=w.sura+':'+w.ay;
+    if(key!==lastKey && i>0) html+='<br>';
+    lastKey=key;
+    let c='w';
+    if(i===showErr)c+=' bad';
+    else if(rev[i])c+=' ok';
+    else if(i>=st.pos&&i<tent)c+=' ok';
+    else if(testHidden||SET.hide){c+=' hid'}
+    if(i===follow)c+=' cur';
+    const shown=(c.includes('hid'))? w.t.replace(/./g,'ـ') : w.t;
+    html+='<span class="'+c+'">'+w.t+'</span> ';
+    if(i===words.length-1||words[i+1].ay!==w.ay||words[i+1].sura!==w.sura){
+      const bd=(showErr>=0&&words[showErr]&&words[showErr].ay===w.ay&&words[showErr].sura===w.sura)?' baday':'';
+      html+='<span class="num'+bd+'" onclick="hearAyah('+w.sura+','+w.ay+')">'+w.ay+'</span> ';
+    }
+  });
+  $('text').innerHTML=html;
+  const sc=$('view-tasmee'),el=document.querySelector('#text .cur');
+  if(el&&(running||busy||paused)){
+    const er=el.getBoundingClientRect(),sr=sc.getBoundingClientRect();
+    if(er.top<sr.top+40||er.bottom>sr.bottom-160){sc.scrollTop+=er.top-sr.top-sc.clientHeight*0.3}
+  }
+  updStrip();
+}
+
+function resetSpeech(){segs=[];st.cur=0;tent=st.pos;clearTimeout(errTimer);errTimer=null}
+function ayStart(i){let k=i;while(k>0&&words[k-1].ay===words[i].ay&&words[k-1].sura===words[i].sura)k--;return k}
+
+/* ---------- error handling (self-correcting feedback) ---------- */
+function errBox(w, said, kind){
+  const eb=$('errbox');
+  const correct='«'+w.t+'»';
+  eb.innerHTML = '<div>الصحيح <span class="right">'+correct+'</span> في الآية '+w.ay+
+    (said? ' — أنت قلت <span class="said">«'+said+'»</span>' : ' — يبدو أنك تخطيتها أو نسيتها')+'</div>'+
+    '<div class="fix">'+(autoPlay?'🔊 سيشتغل الآن صوت الشيخ من هذا الموضع — استمع ثم ردّد خلفه وأكمل من نفس الكلمة.'
+      :'🔊 اضغط «من الكلمة» لتسمع الشيخ من هذا الموضع، ردّد خلفه، ثم أكمل من نفس الكلمة.')+'</div>';
+  eb.style.display='block';
+}
+function handleErr(r){
+  busy=true;killRec();stopAudio();
+  const i=r.idx,w=words[i];showErr=i;errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null});
+  logMistake(SET.riwaya, w.sura+1, w.ay, w.t, r.kind==='wrong'?r.said:null);
+  const k=ayStart(i),j0=i-k;
+  const tm=hasTimings()?timingsFor(w.sura,w.ay):null;
+  let cnt=0;while(k+cnt<words.length&&words[k+cnt].ay===w.ay&&words[k+cnt].sura===w.sura)cnt++;
+  const okT=tm&&tm.length===cnt&&tm[j0]!==undefined;
+  if(okT){errWord=true;for(let j=i;j<k+cnt;j++)rev[j]=false;st.pos=i}
+  else{errWord=false;for(let j=k;j<k+cnt;j++)rev[j]=false;st.pos=k}
+  lastStall={ay:w.ay,sura:w.sura,j0:j0,okT:okT};updLW();saveState();
+  errBox(w, r.kind==='wrong'?r.said:null, r.kind);
+  render();
+  if(!autoPlay){
+    setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
+    setMsg('غلطت في الآية '+w.ay+' — اضغط «من الكلمة» لتسمع التصحيح');
+    resetSpeech();resumeMic(1000);return;
+  }
+  if(okT){
+    setMsg('توقفت عند كلمة «'+w.t+'» في الآية '+w.ay+'، استمع ثم تابع');
+    playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)},Math.max(0,tm[j0]-120));
+  }else{
+    setMsg('غلطت في الآية '+w.ay+'، استمع للآية كاملة ثم أعدها');
+    playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('أعد الآية من أولها');resetSpeech();resumeMic(700)});
+  }
+}
+function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)return;busy=false;if(running)startRec()},ms)}
+
+/* ---------- flatten recognized segments (from v15) ---------- */
+function flat(){const out=[];segs.forEach(sg=>{const a0=sg.alts[0]||[];for(let j=0;j<a0.length;j++){const c=[a0[j]];sg.alts.slice(1).forEach(al=>{if(al.length===a0.length){if(al[j])c.push(al[j])}else c.push(al.join(''))});out.push({c,fin:sg.fin})}});return out}
+
+function onWords(){
+  if(busy)return;clearTimeout(errTimer);errTimer=null;
+  const all=flat();const finToks=[];for(const t of all){if(!t.fin)break;finToks.push(t)}
+  const hasInterim=all.length>finToks.length;
+  const evs=step(st,finToks,!hasInterim);
+  for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
+  if(showErr>=0&&rev[showErr]){showErr=-1;setPend(null)}
+  const sim2=clone(st);const ev2=step(sim2,all,false);
+  tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
+  render();
+  if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
+  if(st.pos>=words.length){finish();return}
+  if(er||(sim2.cur<all.length&&hasInterim)){const er0=er||{after:0};const go=()=>{if(busy||!running)return;const s3=clone(st);const ev3=step(s3,flat(),true);const e3=ev3.find(x=>x.type==='err');if(e3){handleErr(e3)}};
+   if(er0.after>=3&&er)go();else errTimer=setTimeout(go,1400)}
+}
+
+/* ---------- recognition lifecycle (from v15) ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let recSeq=0, recErrN=0, resumeSeq=0;
+function killRec(){recSeq++;if(rec){const o=rec;rec=null;try{o.onend=null;o.onresult=null;o.onerror=null;o.abort()}catch(_){}}}
+function startRec(){
+  killRec();const my=recSeq;const r=new SR();rec=r;
+  r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
+  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;segs=[];
+   for(let i=0;i<e.results.length;i++){const R=e.results[i];const alts=[];for(let k=0;k<R.length;k++)alts.push(R[k].transcript.split(/\s+/).map(norm).filter(Boolean));segs.push({alts,fin:R.isFinal})}
+   onWords()};
+  r.onend=()=>{if(my!==recSeq||rec!==r)return;if(r._dead)return;if(running&&!busy){resetSpeech();try{r.start()}catch(_){}}};
+  r.onerror=e=>{
+   if(e.error==='not-allowed'||e.error==='service-not-allowed'){running=false;releaseWake();setUI();alert('اسمح للميكروفون من إعدادات المتصفح');return}
+   if(e.error==='audio-capture'){r._dead=true;pauseSession();return}
+   r._dead=true;
+   if(!running||busy)return;
+   recErrN++;const d=Math.min(20000,700*Math.pow(2,Math.min(recErrN,5)));
+   setTimeout(()=>{if(running&&!busy&&rec===r){resetSpeech();startRec()}},d);
+  };
+  try{r.start()}catch(_){}
+}
+
+/* ---------- audio ---------- */
+let aud=null,playGen=0;
+function audioURL(suraIdx, ay){
+  if(SET.riwaya==='warsh'){
+    const rid=SET.reciterWarsh;
+    let fnum=ay;
+    const rc=RECITERS.warsh.find(r=>r.id===rid);
+    if(rc&&rc.map==='ab'){ fnum=(ABMAP[String(suraIdx+1)]||{})[String(ay)]; if(!fnum) return null; }
+    return 'https://everyayah.com/data/'+rid+'/'+p3(suraIdx+1)+p3(fnum)+'.mp3';
+  }
+  return 'https://everyayah.com/data/'+SET.reciterHafs+'/'+p3(suraIdx+1)+p3(ay)+'.mp3';
+}
+function stopAudio(){playGen++;resumeSeq++;if(aud){const a=aud;aud=null;a.onended=null;a.onerror=null;try{a.pause()}catch(_){}}$('stopaud').style.display='none';syncWake()}
+function showStopAud(){$('stopaud').style.display='block';syncWake()}
+function playOneAyah(suraIdx,ay,done,startMs){
+  const url=audioURL(suraIdx,ay);
+  if(!url){setMsg('لا يتوفر ملف صوتي لهذه الآية بهذه الرواية/القارئ');done&&done();return}
+  stopAudio();const g=playGen;const st0=startMs>0?startMs/1000:0;const a=new Audio(url+(st0?'#t='+st0.toFixed(2):''));aud=a;showStopAud();
+  if(st0){a.preload='auto';a.addEventListener('loadedmetadata',()=>{if(a.currentTime<st0-0.3)try{a.currentTime=st0}catch(_){}})}
+  const fin=ok=>{if(g!==playGen)return;aud=null;$('stopaud').style.display='none';syncWake();if(!ok)setMsg('تعذر تشغيل الصوت (تأكد من الإنترنت أو نزّل السورة من الإعدادات)');done&&done()};
+  a.onended=()=>fin(true);a.onerror=()=>fin(false);
+  const p=a.play();if(p&&p.catch)p.catch(()=>{if(aud===a)fin(false)});
+}
+function playAyahs(suraIdx,f,t,done){
+  stopAudio();const g=playGen;const q=[];for(let i=f;i<=t;i++)q.push(i);showStopAud();
+  const stepFn=()=>{if(g!==playGen)return;
+   if(!q.length){aud=null;$('stopaud').style.display='none';syncWake();done&&done();return}
+   const url=audioURL(suraIdx,q.shift());
+   if(!url){stepFn();return}
+   const a=new Audio(url);aud=a;
+   a.onended=()=>{if(g===playGen)stepFn()};
+   a.onerror=()=>{if(g!==playGen)return;aud=null;$('stopaud').style.display='none';setMsg('تعذر تشغيل الصوت (تأكد من الإنترنت أو نزّل السورة من الإعدادات)')};
+   const p=a.play();if(p&&p.catch)p.catch(()=>{if(aud===a&&a.onerror)a.onerror()});
+  };stepFn();
+}
+function listenThenResume(playFn){
+  const wasRunning=running;if(running){busy=true;killRec()}
+  playFn(()=>{if(wasRunning&&running){resetSpeech();resumeMic(700)}});
+}
+window.hearAyah=(suraIdx,ay)=>{ if(!assistAllowed&&sessMode==='final')return; listenThenResume(done=>playOneAyah(suraIdx,ay,done)); };
+
+/* listen-from-word */
+let pendPlay=null, lastStall=null;
+function updLW(){const b=$('btnListenWord');if(!b)return;const on=!!(pendPlay||lastStall)&&(hasTimings()||true);b.disabled=!on;b.style.opacity=on?'1':'.45';
+  b.classList.toggle('hidden', !(running||paused)); }
+function setPend(v,clr){pendPlay=v;if(v)lastStall=v;if(clr)lastStall=null;updLW()}
+
+/* ---------- pause / resume / persisted position (from v15) ---------- */
+function saveState(){
+  try{
+   if(!words.length||!st||(!running&&!paused))return;
+   const o={v:2,parts,mode:sessMode,pos:st.pos,rev:rev.map(x=>x?1:0),showErr,
+    errCount,pend:pendPlay,last:lastStall,ts:Date.now()};
+   localStorage.setItem(SKEY,JSON.stringify(o));
+  }catch(_){}
+}
+function clearSaved(){try{localStorage.removeItem(SKEY)}catch(_){}}
+function queueSave(){if(saveTimer)return;saveTimer=setTimeout(()=>{saveTimer=null;saveState()},600)}
+function curWord(){return words[Math.min(Math.max(st?st.pos:0,0),words.length-1)]||null}
+function pauseMsg(){
+  const w=curWord();
+  return 'متوقف مؤقتًا عند '+(w?'كلمة «'+w.t+'» في الآية '+w.ay:'آخر كلمة')+' — اضغط «▶ متابعة» للاستمرار من نفس المكان';
+}
+function pauseSession(){
+  if(!running)return;
+  running=false;paused=true;busy=false;resumeSeq++;killRec();stopAudio();releaseWake();
+  setMsg(pauseMsg());
+  setUI();render();saveState();
+}
+function resumeSession(){
+  if(!paused)return;
+  if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
+  const wasOffer=restoreOffer;
+  paused=false;running=true;busy=false;restoreOffer=false;
+  stopAudio();syncWake();resetSpeech();startRec();savedPos=st.pos;
+  const w=curWord();
+  setMsg((wasOffer?'كمّلنا من حيث وقفت — ':'')+'تابع من '+(w?'كلمة «'+w.t+'» في الآية '+w.ay:'آخر كلمة'));
+  setUI();render();saveState();
+}
+function tryRestore(raw){
+  let o=null;try{o=raw?JSON.parse(raw):JSON.parse(localStorage.getItem(SKEY)||'null')}catch(_){o=null}
+  if(!o||o.v!==2||!Array.isArray(o.rev)||!Array.isArray(o.parts))return false;
+  parts=o.parts; sessMode=o.mode||'tasmee';
+  applyModeUI();
+  // reflect single-part sessions into the selectors
+  if(parts.length===1){const p=parts[0];suraSel.value=p.sura;fromInp.value=p.from;toInp.value=p.to;}
+  load();
+  if(o.rev.length!==words.length||o.pos>=words.length)return false;
+  st.pos=o.pos;tent=st.pos;st.cur=0;rev=o.rev.map(x=>!!x);
+  showErr=(o.showErr!=null&&o.showErr>=0&&o.showErr<words.length)?o.showErr:-1;
+  errCount=Array.isArray(o.errCount)?o.errCount:[];
+  pendPlay=o.pend||null;lastStall=o.last||null;updLW();
+  paused=true;running=false;busy=false;restoreOffer=true;
+  setMsg('كمّل من حيث وقفت: '+(curWord()?'كلمة «'+curWord().t+'» في الآية '+curWord().ay:'آخر كلمة'));
+  setUI();render();
+  return true;
+}
+
+/* ---------- finish: report, grading, history, auto-next ---------- */
+function repHTML(errs){
+  if(!errs.length)return '<li>ما شاء الله، بدون أخطاء ✅</li>';
+  return errs.map(e=>'<li>آية '+e.ay+(parts.length>1?' — '+sname(e.sura):'')+': الصحيح «'+e.exp+'»'+(e.said?' وأنت قلت «'+e.said+'»':' (نسيان أو تخطٍّ)')+'</li>').join('');
+}
+function gradeSession(){
+  const total=words.length;
+  const wrong=errCount.length;
+  const score=Math.max(0,total-wrong);
+  const pct=total?Math.round(100*score/total):100;
+  return {total, wrong, score, pct, grade: gradeOf(pct)};
+}
+function finish(){
+  const completedAll=st&&words.length>0&&st.pos>=words.length;
+  const errs=errCount.slice();
+  const g=gradeSession();
+  const durSec=sessStart?Math.round((Date.now()-sessStart)/1000):0;
+  const p=parts[0];
+  running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;killRec();stopAudio();setPend(null,true);syncWake();
+  clearSaved();savedPos=-1;
+  // persist report
+  if(words.length){
+    HISTORY.push({ts:Date.now(), sura:p.sura+1, from:p.from, to:p.to, parts:parts.length>1?parts.map(x=>[x.sura+1,x.from,x.to]):null,
+      mode:sessMode, words:g.total, correct:g.score, mistakes:errs.map(e=>({ay:e.ay,sura:e.sura+1,exp:e.exp,said:e.said})),
+      score:g.score, pct:g.pct, durSec, riwaya:SET.riwaya});
+    saveHistory();
+  }
+  const gline='النتيجة: '+g.score+'/'+g.total+' ('+g.pct+'٪) — '+g.grade;
+  // auto-advance to next surah (single-surah full-range tasmee sessions)
+  const autoNextOk = SET.autoNext && sessMode==='tasmee' && completedAll && parts.length===1 && p.to===suraData(p.sura).a.length && p.sura<113;
+  if(autoNextOk){
+    const oldName=sname(p.sura);
+    suraSel.value=p.sura+1;fromInp.value=1;toInp.value=suraData(p.sura+1).a.length;
+    parts=[];load();
+    $('report').innerHTML=repHTML(errs);
+    $('repExtra').innerHTML='<p><b>'+gline+'</b></p>';
+    $('rep').style.display='block';
+    setMsg('أتممت '+oldName+' ✅ — التالية: '+sname(p.sura+1)+' — '+gline);
+    setUI();renderProgress();return;
+  }
+  // test mode: repeat missed ayahs once
+  if(sessMode==='test'&&completedAll&&errs.length){
+    const missAys=[...new Set(errs.map(e=>e.sura+':'+e.ay))];
+    parts=missAys.map(k=>{const[s,a]=k.split(':').map(Number);return{sura:s-1,from:a,to:a}});
+    sessMode='review-round';
+    load();setUI();
+    $('report').innerHTML=repHTML(errs);
+    $('repExtra').innerHTML='<p><b>'+gline+'</b></p><p>نعيد الآن الآيات التي أخطأت فيها ('+missAys.length+' آية).</p>';
+    $('rep').style.display='block';
+    setMsg('جولة إعادة على الآيات التي أخطأت فيها — اضغط «ابدأ»');
+    renderProgress();return;
+  }
+  const khatma = completedAll&&parts.length===1&&p.to===suraData(p.sura).a.length&&p.sura===113;
+  setUI();
+  $('report').innerHTML=repHTML(errs);
+  $('repExtra').innerHTML='<p><b>'+gline+'</b>'+(durSec?' — المدة: '+Math.floor(durSec/60)+' د':'')+'</p>';
+  $('rep').style.display='block';
+  setMsg(completedAll?(khatma?'أتممت الناس — ختمت المصحف كله، ما شاء الله، تقبّل الله 🤲':'أتممت النطاق ✅ — '+gline):('انتهت الجلسة — '+gline));
+  renderProgress();
+}
+
+/* ---------- UI state ---------- */
+function setUI(){
+  const bM=$('btnMain'),t=$('btnMainTxt'),bP=$('btnPause'),bS=$('btnStop'),m=$('msg');
+  if(running){
+    bM.classList.add('rec');t.textContent='● يسمعك الآن…';
+    bP.classList.remove('hidden');bP.textContent='⏸ إيقاف مؤقت';
+    bS.classList.remove('hidden');m.classList.remove('pz');
+  }else if(paused){
+    bM.classList.remove('rec');t.textContent='▶ متابعة التسميع';
+    bP.classList.remove('hidden');bP.textContent='▶ متابعة';
+    bS.classList.remove('hidden');m.classList.add('pz');
+  }else{
+    bM.classList.remove('rec');t.textContent = sessMode==='final'?'ابدأ الاختبار النهائي':sessMode==='test'?'ابدأ الاختبار':sessMode==='review'?'ابدأ المراجعة':'ابدأ التسميع';
+    bP.classList.add('hidden');bS.classList.add('hidden');m.classList.remove('pz');
+  }
+  $('btnReveal').classList.toggle('hidden', !(testHidden&&(running||paused)));
+  $('btnListen').classList.toggle('hidden', !(assistAllowed&&(running||paused||true)));
+  updLW();
+}
+
+/* ---------- main button ---------- */
+function startSession(){
+  if(paused){resumeSession();return}
+  if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
+  stopAudio();if(!parts.length)load();else load();
+  resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;syncWake();startRec();
+  sessStart=Date.now();
+  setMsg(sessMode==='test'||sessMode==='final'?'ابدأ القراءة من حفظك…':'ابدأ التلاوة…');
+  setUI();
+}
+
+/* ---------- wake lock (from v15) ---------- */
+let wakeSent=null,wakeVid=null,wakeState='none';
+function wakeInd(){const e=$('wakeInd');if(!e)return;
+  e.textContent=wakeState==='lock'?'· ☀️':wakeState==='video'?'· ☀️~':'';}
+function needWake(){try{return running||$('stopaud').style.display!=='none'}catch(_){return false}}
+async function acquireWake(){
+  if(wakeSent||wakeVid)return;
+  if(navigator.wakeLock&&navigator.wakeLock.request){
+   try{
+    const s=await navigator.wakeLock.request('screen');wakeSent=s;wakeState='lock';
+    s.addEventListener('release',()=>{
+     if(wakeSent!==s)return;wakeSent=null;if(wakeState==='lock')wakeState='none';wakeInd();
+     if(needWake()&&document.visibilityState==='visible')setTimeout(()=>{if(needWake()&&!wakeSent&&!wakeVid)acquireWake()},1500);
+    });
+    wakeInd();return
+   }catch(_){}
+  }
+  try{
+   if(!wakeVid){
+    wakeVid=document.createElement('video');
+    wakeVid.muted=true;wakeVid.loop=true;wakeVid.autoplay=true;wakeVid.setAttribute('muted','');
+    wakeVid.setAttribute('playsinline','');wakeVid.setAttribute('aria-hidden','true');
+    wakeVid.style.cssText='position:fixed;left:-4px;bottom:-4px;width:2px;height:2px;opacity:0.01;pointer-events:none';
+    wakeVid.src=WAKEVID;document.body.appendChild(wakeVid);
+   }
+   wakeVid.currentTime=0;const p=wakeVid.play();if(p&&p.catch)p.catch(()=>{});
+   wakeState='video';
+  }catch(_){wakeState='none'}
+  wakeInd();
+}
+function releaseWake(){if(wakeSent){const s=wakeSent;wakeSent=null;try{s.release()}catch(_){}}if(wakeVid){try{wakeVid.pause()}catch(_){}}if(wakeState!=='none'){wakeState='none';wakeInd()}}
+function syncWake(){if(needWake())acquireWake();else releaseWake()}
+
+/* interruptions pause at the current word (from v15) */
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){
+   if(running)pauseSession();else if(paused)saveState();
+   return;
+  }
+  if(needWake())syncWake();
+});
+window.addEventListener('pagehide',()=>{if(running)pauseSession();else if(paused)saveState()});
+window.addEventListener('pageshow',e=>{if(!e.persisted)return;if(running)pauseSession()});
+document.addEventListener('freeze',()=>{if(running)pauseSession();else if(paused)saveState()});
+setInterval(()=>{
+  if(!running)return;
+  if(needWake()&&wakeState==='none'&&document.visibilityState==='visible')acquireWake();
+  if(!busy&&!rec)startRec();
+},8000);

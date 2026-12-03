@@ -1,5 +1,6 @@
-/* tasmee service worker — shell cache only; the app itself stays network-first so updates land. */
-const CACHE = 'tasmee-v15-2';
+/* tasmee service worker — shell cache + downloaded audio cache (offline mode). */
+const CACHE = 'tasmee-v16-1';
+const AUDIO = 'tas16-audio';
 const SHELL = [
   './',
   './index.html',
@@ -20,7 +21,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== AUDIO).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -29,7 +30,19 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // never touch cross-origin requests
+
+  // downloaded ayah audio (cross-origin, cached by the app's download manager)
+  if (url.hostname === 'everyayah.com') {
+    e.respondWith(
+      caches.open(AUDIO).then((c) => c.match(req, { ignoreSearch: false })).then((hit) => {
+        if (hit) return hit;
+        return fetch(req).catch(() => new Response('', { status: 504 }));
+      })
+    );
+    return;
+  }
+
+  if (url.origin !== self.location.origin) return; // never touch other cross-origin requests
 
   if (req.mode === 'navigate') {
     // network first: a new version is picked up as soon as it is online

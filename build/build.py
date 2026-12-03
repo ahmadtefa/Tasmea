@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Assemble the single-file Tasmea index.html from build/src + data assets."""
+import json, pathlib, re, sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SRC = ROOT / 'build' / 'src'
+VER = '16.0'
+
+def read(p): return (SRC / p).read_text(encoding='utf-8')
+
+hafs = (ROOT / 'build/hafs.json').read_text(encoding='utf-8').strip()
+tm = (ROOT / 'build/timings.json').read_text(encoding='utf-8').strip()
+warsh = (ROOT / 'build/warsh.json').read_text(encoding='utf-8').strip()
+ab = (ROOT / 'build/ab_map.json').read_text(encoding='utf-8').strip()
+mut = (ROOT / 'build/mutashabihat.json').read_text(encoding='utf-8').strip()
+
+# warsh.json is {sura: [ayahs]} -> convert to array-of-arrays
+warsh_obj = json.loads(warsh)
+warsh_arr = [warsh_obj[str(i)] for i in range(1, 115)]
+warsh = json.dumps(warsh_arr, ensure_ascii=False, separators=(',', ':'))
+
+head = f'''<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><!-- tasmee v{VER} --><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a3026">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="تسميع">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<title>تسميع — مراجعة الحفظ</title>
+<style>
+{read('style.css')}
+</style></head><body class="theme-c">
+'''
+
+data_js = f'''<script>
+const APP_VER='{VER}';
+const Q={hafs};
+const TM={tm};
+const WARSH={warsh};
+const ABMAP={ab};
+const MUT={mut};
+</script>
+'''
+
+app_js = '<script>\n' + '\n'.join([
+    read('wakevid.js'), read('engine.js'), read('store.js'),
+    read('session.js'), read('views.js')
+]) + '\n</script>\n'
+
+sw_reg = '''<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
+  });
+}
+</script>
+</body></html>
+'''
+
+out = head + read('body.html') + '\n' + data_js + app_js + sw_reg
+(ROOT / 'index.html').write_text(out, encoding='utf-8')
+print('wrote index.html:', len(out.encode('utf-8')), 'bytes')

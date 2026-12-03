@@ -1,0 +1,177 @@
+<header id="apphead">
+  <div class="ttl">
+    <h1>📖 تسميع — مراجعة الحفظ</h1>
+    <span class="riwaya" id="riwayaTag">حفص</span>
+    <span id="wakeInd" style="font-size:11px;opacity:.8"></span>
+    <span id="netInd" style="font-size:11px;opacity:.8"></span>
+  </div>
+  <div id="selbar">
+    <div class="fld s2"><label>السورة</label><select id="sura"></select></div>
+    <div class="fld"><label>من آية</label><input id="from" type="number" min="1" value="1" inputmode="numeric"></div>
+    <div class="fld"><label>إلى آية</label><input id="to" type="number" min="1" value="7" inputmode="numeric"></div>
+  </div>
+  <div id="strip"></div>
+  <div id="headrow">
+    <div id="acc">
+      <svg viewBox="0 0 42 42"><circle class="ring-bg" cx="21" cy="21" r="16"></circle><circle class="ring-fg" id="ringFg" cx="21" cy="21" r="16" stroke-dasharray="100.5" stroke-dashoffset="100.5"></circle></svg>
+      <div class="pct" id="accPct">—</div>
+    </div>
+    <div id="headstats">اختر السورة ثم اضغط «ابدأ التسميع»</div>
+  </div>
+</header>
+
+<div id="views">
+  <!-- ================= تسميع ================= -->
+  <section class="view on" id="view-tasmee">
+    <div id="msg"></div>
+    <div id="qcard"><div id="text"></div><div id="heard"></div></div>
+    <div id="errbox"></div>
+    <div id="rep"><div class="card" style="margin:0;box-shadow:none;padding:0"><b>تقرير الجلسة</b><ul id="report"></ul><div id="repExtra"></div></div></div>
+    <div class="tajnote" id="tajnote" style="display:none"></div>
+    <p class="small" id="hintLine"></p>
+  </section>
+
+  <!-- ================= تقدّمي ================= -->
+  <section class="view" id="view-progress">
+    <div class="card grid2" style="display:grid">
+      <div class="stat"><div class="v" id="stSessions">0</div><div class="l">جلسة</div></div>
+      <div class="stat"><div class="v" id="stAyat">0</div><div class="l">آية سمّعتها</div></div>
+      <div class="stat"><div class="v" id="stAcc">—</div><div class="l">متوسط الدقة</div></div>
+      <div class="stat"><div class="v" id="stDue">0</div><div class="l">مراجعة مستحقة</div></div>
+    </div>
+    <div class="card" id="dueCard" style="display:none">
+      <h3>🔄 مراجعة الأخطاء المستحقة</h3>
+      <div id="dueList"></div>
+      <button class="btn" id="btnReview">ابدأ المراجعة</button>
+    </div>
+    <div class="card">
+      <h3>📈 تقدّمك مع الوقت</h3>
+      <div id="trend"></div>
+    </div>
+    <div class="card">
+      <h3>💡 اقتراحات لتحسين الحفظ</h3>
+      <ul id="suggest" style="margin:0;padding-right:18px;font-size:14px;line-height:1.9"></ul>
+    </div>
+    <div class="card">
+      <h3>⭐ الدرجات حسب السورة</h3>
+      <div id="suraGrades"></div>
+    </div>
+    <div class="card">
+      <h3>🕑 سجل الجلسات</h3>
+      <div id="history"></div>
+    </div>
+  </section>
+
+  <!-- ================= اختبار ================= -->
+  <section class="view" id="view-test">
+    <div class="card">
+      <h3>📝 وضع الاختبار</h3>
+      <p class="small">النص مخفي تمامًا. اقرأ من حفظك، واطلب كشف الآية عند الحاجة، وفي النهاية يعيد عليك الآيات التي أخطأت فيها.</p>
+      <button class="btn" id="btnTestMode">ابدأ اختبارًا على النطاق المحدد أعلاه</button>
+    </div>
+    <div class="card">
+      <h3>🏁 الاختبار النهائي</h3>
+      <p class="small">اختبار شامل ومحسوب بالدرجات على سورة كاملة أو نطاق تختاره — بلا أي مساعدة أثناء التلاوة.</p>
+      <button class="btn" id="btnFinalTest">ابدأ الاختبار النهائي</button>
+    </div>
+    <div class="card">
+      <h3>🔀 اختبار المتشابهات</h3>
+      <p class="small">آيات متقاربة يكثر الالتباس بينها. يعرض لك بداية الآية وأنت تكمل من السورة المطلوبة.</p>
+      <div class="setrow"><span class="lab">عدد الأسئلة</span>
+        <select class="sel" id="mutCount" style="width:auto"><option>5</option><option selected>10</option><option>15</option></select>
+      </div>
+      <button class="btn" id="btnMutTest">ابدأ اختبار المتشابهات</button>
+    </div>
+    <div class="card" id="testResult" style="display:none">
+      <h3>نتيجة الاختبار</h3>
+      <div id="testResultBody"></div>
+    </div>
+  </section>
+
+  <!-- ================= إعدادات ================= -->
+  <section class="view" id="view-settings">
+    <div class="card">
+      <h3>🕌 القراءة (الرواية)</h3>
+      <div class="setrow"><span class="lab">الرواية<span class="hint">حفص هو الافتراضي — ورش: الاستماع من الكلمة غير متاح</span></span>
+        <select class="sel" id="setRiwaya">
+          <option value="hafs">حفص عن عاصم</option>
+          <option value="warsh">ورش عن نافع</option>
+          <option value="soon" disabled>روايات أخرى — قريبًا</option>
+        </select>
+      </div>
+      <div class="setrow" id="rowReciter"><span class="lab">القارئ</span>
+        <select class="sel" id="setReciter"></select>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🎨 الواجهة</h3>
+      <div class="setrow"><span class="lab">التصميم</span>
+        <div class="segctl" id="setTheme">
+          <button data-t="theme-a">ورقة المصحف</button>
+          <button data-t="theme-b">ليل الفجر</button>
+          <button data-t="theme-c">المسار</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🎤 التسميع</h3>
+      <div class="setrow"><span class="lab">نمط التسميع<span class="hint">الآلي: يشغّل الشيخ فور الخطأ — اليدوي: يعلّم الخطأ بالأحمر وتشغّله متى شئت</span></span>
+        <div class="segctl" id="setMode">
+          <button data-m="auto">التسميع الآلي</button>
+          <button data-m="manual">اليدوي</button>
+        </div>
+      </div>
+      <div class="setrow"><span class="lab">إخفاء النص أثناء التسميع</span>
+        <label class="switch"><input type="checkbox" id="setHide"><span class="sl"></span></label>
+      </div>
+      <div class="setrow"><span class="lab">الانتقال للسورة التالية تلقائيًا</span>
+        <label class="switch"><input type="checkbox" id="setAutoNext" checked><span class="sl"></span></label>
+      </div>
+      <div class="setrow"><span class="lab">إعادة الآية التي أخطأت فيها<span class="hint">بعد التصحيح يطلب إعادة الآية قبل المتابعة</span></span>
+        <label class="switch"><input type="checkbox" id="setRepeatErr"><span class="sl"></span></label>
+      </div>
+      <div class="setrow"><span class="lab">ملاحظات التجويد <span class="exp-badge">تجريبي</span><span class="hint">يقيس توقيت القراءة فقط ولا يحكم على التجويد — راجع شيخًا</span></span>
+        <label class="switch"><input type="checkbox" id="setTaj"><span class="sl"></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>⬇️ العمل بدون إنترنت</h3>
+      <p class="small">نزّل صوتيات السور التي تراجعها لتعمل الصفحة كاملة بلا اتصال.</p>
+      <div class="setrow"><span class="lab">اختر سورة</span><select class="sel" id="dlSura"></select></div>
+      <button class="btn" id="btnDl">تنزيل صوتيات السورة</button>
+      <div id="dlList" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h3>🗑️ البيانات</h3>
+      <button class="btn sec" id="btnClearDl">حذف كل التنزيلات</button>
+      <div style="height:8px"></div>
+      <button class="btn warn" id="btnReset">مسح السجل والدرجات والأخطاء</button>
+      <p class="small">لا يمسح إعدادات الواجهة والرواية.</p>
+    </div>
+    <p class="small" style="text-align:center" id="verLine"></p>
+  </section>
+</div>
+
+<div id="actions">
+  <button id="btnMain"><span class="mic">🎤</span><span id="btnMainTxt">ابدأ التسميع</span></button>
+  <div id="subrow">
+    <button id="btnListen">🔊 استمع</button>
+    <button id="btnListenWord">🔊 من الكلمة</button>
+    <button id="btnReveal" class="hidden">👁 اكشف الآية</button>
+    <button id="btnPause" class="hidden">⏸ مؤقت</button>
+    <button id="btnStop" class="hidden">⏹ إنهاء</button>
+    <button id="btnReset2">↺ إعادة</button>
+  </div>
+</div>
+<button id="stopaud">⏹ إيقاف الصوت</button>
+
+<nav id="tabs">
+  <button data-v="view-tasmee" class="on"><span class="ic">🎤</span>تسميع</button>
+  <button data-v="view-progress"><span class="ic">📈</span>تقدّمي</button>
+  <button data-v="view-test"><span class="ic">📝</span>اختبار</button>
+  <button data-v="view-settings"><span class="ic">⚙️</span>إعدادات</button>
+</nav>
