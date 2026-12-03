@@ -114,3 +114,9 @@ Known caveats: Warsh text beta (نُنْشِرُهَا at 2:259 vs classical ن�
 - UI: #stallbar with #stallWord + استمع لهذه الكلمة (btnListenWord pattern, j0 = word index within ayah) / متابعة المحاولة (reset+restart) / تخطَّ الكلمة (rev=true, pos++, errCount+logMistake said='(تخطّي)').
 - jsdom stubbed-recognizer test (/tmp/stall_test.js): 5:27 fed word-by-word -> 8/24; silence -> rec restarted, stallbar at ~2.1s showing «قُرْبَانًا»; skip -> 9/24 with 1 logged mistake; rest fed -> 24/24, report shown, 0 errors.
 - Live verified on cloud browser (mobile viewport): sw tasmee-v17-8 served, __TASMEE_OK true, 114 surahs, stallbar hidden on boot, 0 console errors/warnings.
+
+## No-rewind fix (sw tasmee-v17-9, commit ed15257, Dec 3 22:49)
+- Root cause of "stalls then back to first word of the ayah": handleErr reset st.pos to ayah start + un-revealed the ayah when no word timings (okT=false); the spurious err came from post-restart transcript loss (resetSpeech dropped segs + st.cur=0) meeting real-device result quirks.
+- Fix 1: softResetSpeech + segsBase + mergeSegs — restarts (stall guard, onend, onerror, resume, stall retry/skip) keep st.cur and merge the old transcript into the new session (append for fresh results, replace for persistent Android results). startRec consumes segsBase; resetSpeech (start session, pause, error-repeat) clears it.
+- Fix 2: handleErr never moves st.pos nor clears rev[]; correction plays, session resumes at the same word. Messages: "استمع للآية كاملة ثم تابع من كلمتك" / "تابع من كلمة «...»".
+- Tests (/tmp/matrix.js, stubbed recognizer, 5:27): restart-fresh, restart-fullhist, onend, bar-retry, revise, dup all end 24/24, pos never regresses; gap (lost audio -> err at word 8) holds pos=8, logs 1 mistake, recovers to 24/24. stall_test (skip flow) still passes. Live verified: v17-9, boot clean, no console errors.
