@@ -29,6 +29,20 @@ select,input{font-size:calc(16px*var(--fs,1));font-family:Tahoma,Arial,sans-seri
 #selbar .fld{flex:1;min-width:0}
 #selbar .fld.s2{flex:2}
 #selbar label{display:block;font-size:calc(10.5px*var(--fs,1));opacity:.85;margin-bottom:1px}
+#modebar{display:flex;gap:6px;padding:2px 8px 4px;align-items:center}
+#selMode{flex:0 0 auto;min-height:calc(38px*var(--ts,1));border-radius:8px;border:1px solid var(--line);background:var(--inp-bg);color:var(--inp-fg);font-weight:700;padding:0 6px}
+#modeCtl{flex:1;display:flex;gap:6px;align-items:center;min-width:0}
+#modeCtl .sel,#modeCtl select{flex:1;min-width:0;min-height:calc(38px*var(--ts,1));border-radius:8px;border:1px solid var(--line);background:var(--inp-bg);color:var(--inp-fg)}
+#pageNum{flex:1;min-width:0;text-align:center;min-height:calc(38px*var(--ts,1));border-radius:8px;border:1px solid var(--line);background:var(--inp-bg);color:var(--inp-fg)}
+.pgnav{flex:0 0 auto;min-width:calc(42px*var(--ts,1));min-height:calc(38px*var(--ts,1));border:0;border-radius:8px;background:var(--sec-bg);color:var(--sec-fg);font-size:calc(20px*var(--fs,1));font-weight:700}
+#pageNote{padding:0 12px;color:var(--head-fg)}
+/* mushaf page frame */
+.phead{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--green-500);padding:2px 4px 8px;margin-bottom:8px;font-weight:700;color:var(--green-500);font-size:calc(17px*var(--fs,1))}
+.pfoot{text-align:center;border-top:2px solid var(--green-500);margin-top:10px;padding-top:6px;font-weight:700;color:var(--green-500);font-size:calc(16px*var(--fs,1))}
+.sbanner{text-align:center;font-weight:800;color:var(--green-500);font-size:calc(19px*var(--fs,1));border:1.5px solid var(--green-500);border-radius:10px;padding:6px 10px;margin:10px 0 4px}
+.bsm{text-align:center;font-family:"Amiri","Noto Naskh Arabic",serif;font-size:calc(24px*var(--fs,1));margin:2px 0 8px;color:inherit}
+.rubmark{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--green-500);font-size:calc(13.5px*var(--fs,1));font-weight:700;margin:6px 0;opacity:.95}
+.rubmark .glyph{font-size:calc(20px*var(--fs,1))}
 #selbar select,#selbar input{width:100%;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--inp-bg);color:var(--inp-fg);min-height:calc(42px*var(--ts,1))}
 #strip{display:flex;gap:2px;padding:2px 8px 0;min-height:calc(12px*var(--ts,1));align-items:center}
 #strip .seg{flex:1;height:7px;border-radius:4px;background:var(--seg-todo)}

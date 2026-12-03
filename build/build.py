@@ -4,7 +4,7 @@ import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'build' / 'src'
-VER = '16.0'
+VER = '16.1'
 
 def read(p): return (SRC / p).read_text(encoding='utf-8')
 
@@ -13,6 +13,7 @@ tm = (ROOT / 'build/timings.json').read_text(encoding='utf-8').strip()
 warsh = (ROOT / 'build/warsh.json').read_text(encoding='utf-8').strip()
 ab = (ROOT / 'build/ab_map.json').read_text(encoding='utf-8').strip()
 mut = (ROOT / 'build/mutashabihat.json').read_text(encoding='utf-8').strip()
+pages = (ROOT / 'build/pages.json').read_text(encoding='utf-8').strip()
 
 # warsh.json is {sura: [ayahs]} -> convert to array-of-arrays
 warsh_obj = json.loads(warsh)
@@ -43,6 +44,7 @@ const TM={tm};
 const WARSH={warsh};
 const ABMAP={ab};
 const MUT={mut};
+const PG={pages};
 </script>
 '''
 

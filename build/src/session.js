@@ -19,6 +19,51 @@ let assistAllowed=true;      // listen buttons allowed (false in final test)
 let wordTimes=[];            // commit timestamps per word idx (tajweed prototype)
 let sessStart=0, firstTryOk=0;
 
+/* ---------- Madinah mushaf paging (Hafs) ---------- */
+let selMode='sura', curPage=1;
+const JUZ_ORD=['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر','الثالث عشر','الرابع عشر','الخامس عشر','السادس عشر','السابع عشر','الثامن عشر','التاسع عشر','العشرون','الحادي والعشرون','الثاني والعشرون','الثالث والعشرون','الرابع والعشرون','الخامس والعشرون','السادس والعشرون','السابع والعشرون','الثامن والعشرون','التاسع والعشرون','الثلاثون'];
+function arD(n){ return String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[+d]); }
+function rangeSplit(s1,a1,s2,a2){
+  // contiguous mushaf range -> parts split at surah boundaries (0-based sura)
+  const out=[];let s=s1,a=a1;
+  while(true){
+    const last=suraData(s-1).a.length;
+    if(s===s2){out.push({sura:s-1,from:a,to:a2});break}
+    out.push({sura:s-1,from:a,to:last});s++;a=1;
+  }
+  return out;
+}
+function partStart(kind,n){ return kind==='juz'?PG.juzStart[n]:kind==='hizb'?PG.hizbStart[n]:PG.rubStart[n]; }
+function resolveParts(){
+  if(selMode==='page'){
+    const pg=PG.pages[curPage-1];
+    return rangeSplit(pg.s,pg.a,pg.es,pg.ea);
+  }
+  if(selMode==='juz'||selMode==='hizb'||selMode==='rub'){
+    const max=selMode==='juz'?30:selMode==='hizb'?60:240;
+    const n=Math.max(1,Math.min(max,+$('partSel').value||1));
+    const st0=partStart(selMode,n);
+    const en=(n<max)?partStart(selMode,n+1):[115,1];
+    // end = ayah before next part start
+    let es=en[0],ea=en[1]-1;
+    if(ea<1){es--;ea=suraData(es-1).a.length}
+    return rangeSplit(st0[0],st0[1],es,ea);
+  }
+  const si=+suraSel.value;
+  const s=suraData(si);
+  let f=Math.max(1,+fromInp.value||1), t=Math.min(s.a.length, Math.max(f,+toInp.value||f));
+  return [{sura:si,from:f,to:t}];
+}
+function scopeName(){
+  // short human name of the current scope for stats/report
+  const p=parts[0];
+  if(selMode==='page'){const pg=PG.pages[curPage-1];return 'صفحة '+arD(curPage)+' ('+arD(pg.count)+' آيات) — الجزء '+JUZ_ORD[pg.juz-1]+' — '+sname(p.sura)+' '+arD(p.from)+'–'+arD(p.to)+(parts.length>1?' إلى '+sname(parts[parts.length-1].sura)+' '+arD(parts[parts.length-1].to):'')}
+  if(selMode==='juz'){const n=+$('partSel').value;return 'الجزء '+JUZ_ORD[n-1]}
+  if(selMode==='hizb'){const n=+$('partSel').value;return 'الحزب '+arD(n)}
+  if(selMode==='rub'){const n=+$('partSel').value;return 'ربع الحزب '+arD(n)}
+  return sname(p.sura)+' '+p.from+'–'+p.to;
+}
+
 const SKEY='tas16_session';
 function syncAutoPlay(){ autoPlay = (SET.mode!=='manual'); }
 
@@ -35,10 +80,7 @@ function buildWords(){
 
 function load(){
   if(!parts.length){
-    const si=+suraSel.value;
-    const s=suraData(si);
-    let f=Math.max(1,+fromInp.value||1), t=Math.min(s.a.length, Math.max(f,+toInp.value||f));
-    parts=[{sura:si,from:f,to:t}];
+    parts=resolveParts();
   }
   buildWords();
   st=mk(words.map(w=>w.n)); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[];
@@ -91,28 +133,49 @@ function updAcc(){
 function updStats(){
   const said=Math.max(st.pos,tent);
   const p=parts[0];
-  $('headstats').textContent = parts.length>1
+  $('headstats').textContent = (sessMode==='review'&&parts.length>1)
     ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''))
-    : (sname(p.sura)+' '+p.from+'–'+p.to+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''));
+    : (scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''));
 }
 
+const BASMALA=(Q[0].a[0]||'').replace(/[\uFEFF]/g,'').trim();
 function render(){
-  let html='', spans='';
+  let html='';
   const follow=(running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1;
-  words.forEach((w,i)=>{
-    let c='w';
-    if(i===showErr)c+=' bad';
-    else if(rev[i])c+=' ok';
-    else if(i>=st.pos&&i<tent)c+=' ok';
-    else if(testHidden||SET.hide){c+=' hid'}
-    if(i===follow)c+=' cur';
-    spans+='<span class="'+c+'">'+w.t+'</span> ';
-    if(i===words.length-1||words[i+1].ay!==w.ay||words[i+1].sura!==w.sura){
-      const bd=(showErr>=0&&words[showErr]&&words[showErr].ay===w.ay&&words[showErr].sura===w.sura)?' baday':'';
-      html+='<div class="ay"><div class="ayw">'+spans+'</div><span class="num'+bd+'" onclick="hearAyah('+w.sura+','+w.ay+')">'+w.ay+'</span></div>';
-      spans='';
+  const pageMode=(selMode==='page'&&SET.riwaya==='hafs');
+  const pg=pageMode?PG.pages[curPage-1]:null;
+  const rubSet={},newS={};
+  if(pg){pg.rub.forEach(r=>{rubSet[r.s+':'+r.a]=r.r});pg.newSurahs.forEach(s=>{newS[s]=1})}
+  if(pg)html+='<div class="phead"><span class="pj">الجزء '+JUZ_ORD[pg.juz-1]+'</span><span class="ps">'+sname(pg.s-1)+'</span></div>';
+  // group words by ayah
+  const groups=[];let cur=null;
+  words.forEach((w,i)=>{if(!cur||cur.ay!==w.ay||cur.sura!==w.sura){cur={sura:w.sura,ay:w.ay,items:[]};groups.push(cur)}cur.items.push({w,i})});
+  let prevSura=-1;
+  groups.forEach((g,gi)=>{
+    const s1=g.sura+1;
+    const firstOfList=gi===0;
+    const surahStartsHere=pageMode?(!!newS[s1]&&g.ay===1):(g.ay===1&&g.sura!==prevSura&&(!firstOfList||selMode!=='sura'));
+    if(surahStartsHere){
+      html+='<div class="sbanner">﴿ '+sname(g.sura)+' ﴾</div>';
+      if(s1!==1&&s1!==9)html+='<div class="bsm">'+BASMALA+'</div>';
     }
+    const rk=rubSet[s1+':'+g.ay];
+    if(rk)html+='<div class="rubmark"><span class="glyph">۞</span> ربع الحزب '+arD(rk)+' — الحزب '+arD(Math.ceil(rk/4))+'</div>';
+    let spans='';
+    g.items.forEach(({w,i})=>{
+      let c='w';
+      if(i===showErr)c+=' bad';
+      else if(rev[i])c+=' ok';
+      else if(i>=st.pos&&i<tent)c+=' ok';
+      else if(testHidden||SET.hide){c+=' hid'}
+      if(i===follow)c+=' cur';
+      spans+='<span class="'+c+'">'+w.t+'</span> ';
+    });
+    const bd=(showErr>=0&&words[showErr]&&words[showErr].ay===g.ay&&words[showErr].sura===g.sura)?' baday':'';
+    html+='<div class="ay"><div class="ayw">'+spans+'</div><span class="num'+bd+'" onclick="hearAyah('+g.sura+','+g.ay+')">'+arD(g.ay)+'</span></div>';
+    prevSura=g.sura;
   });
+  if(pg)html+='<div class="pfoot">— '+arD(curPage)+' —</div>';
   $('text').innerHTML=html;
   const sc=$('view-tasmee'),el=document.querySelector('#text .cur');
   if(el&&(running||busy||paused)){
@@ -326,13 +389,25 @@ function finish(){
   // persist report
   if(words.length){
     HISTORY.push({ts:Date.now(), sura:p.sura+1, from:p.from, to:p.to, parts:parts.length>1?parts.map(x=>[x.sura+1,x.from,x.to]):null,
-      mode:sessMode, words:g.total, correct:g.score, mistakes:errs.map(e=>({ay:e.ay,sura:e.sura+1,exp:e.exp,said:e.said})),
+      mode:sessMode, scope:scopeName(), page:selMode==='page'?curPage:undefined, words:g.total, correct:g.score, mistakes:errs.map(e=>({ay:e.ay,sura:e.sura+1,exp:e.exp,said:e.said})),
       score:g.score, pct:g.pct, durSec, riwaya:SET.riwaya});
     saveHistory();
   }
   const gline='النتيجة: '+g.score+'/'+g.total+' ('+g.pct+'٪) — '+g.grade;
+  // auto-advance to next page (page-mode tasmee sessions)
+  const autoNextPage = SET.autoNext && sessMode==='tasmee' && completedAll && selMode==='page' && curPage<604;
+  if(autoNextPage){
+    const old=curPage;
+    curPage++; const pi=$('pageNum'); if(pi)pi.value=curPage;
+    parts=[];load();
+    $('report').innerHTML=repHTML(errs);
+    $('repExtra').innerHTML='<p><b>'+gline+'</b></p>';
+    $('rep').style.display='block';
+    setMsg('أتممت صفحة '+arD(old)+' ✅ — التالية: صفحة '+arD(curPage)+' — '+gline);
+    setUI();renderProgress();return;
+  }
   // auto-advance to next surah (single-surah full-range tasmee sessions)
-  const autoNextOk = SET.autoNext && sessMode==='tasmee' && completedAll && parts.length===1 && p.to===suraData(p.sura).a.length && p.sura<113;
+  const autoNextOk = SET.autoNext && sessMode==='tasmee' && completedAll && selMode==='sura' && parts.length===1 && p.to===suraData(p.sura).a.length && p.sura<113;
   if(autoNextOk){
     const oldName=sname(p.sura);
     suraSel.value=p.sura+1;fromInp.value=1;toInp.value=suraData(p.sura+1).a.length;
@@ -355,12 +430,12 @@ function finish(){
     setMsg('جولة إعادة على الآيات التي أخطأت فيها — اضغط «ابدأ»');
     renderProgress();return;
   }
-  const khatma = completedAll&&parts.length===1&&p.to===suraData(p.sura).a.length&&p.sura===113;
+  const khatma = completedAll&&((selMode==='page'&&curPage===604)||(parts.length===1&&p.to===suraData(p.sura).a.length&&p.sura===113));
   setUI();
   $('report').innerHTML=repHTML(errs);
   $('repExtra').innerHTML='<p><b>'+gline+'</b>'+(durSec?' — المدة: '+Math.floor(durSec/60)+' د':'')+'</p>';
   $('rep').style.display='block';
-  setMsg(completedAll?(khatma?'أتممت الناس — ختمت المصحف كله، ما شاء الله، تقبّل الله 🤲':'أتممت النطاق ✅ — '+gline):('انتهت الجلسة — '+gline));
+  setMsg(completedAll?(khatma?'ختمت المصحف كله، ما شاء الله، تقبّل الله 🤲':'أتممت '+(selMode==='page'?'صفحة '+arD(curPage):'النطاق')+' ✅ — '+gline):('انتهت الجلسة — '+gline));
   renderProgress();
 }
 

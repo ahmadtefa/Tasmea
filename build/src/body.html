@@ -5,6 +5,17 @@
     <span id="wakeInd" style="font-size:11px;opacity:.8"></span>
     <span id="netInd" style="font-size:11px;opacity:.8"></span>
   </div>
+  <div id="modebar">
+    <select id="selMode" aria-label="طريقة الاختيار">
+      <option value="sura">سورة</option>
+      <option value="page">صفحة مصحف</option>
+      <option value="juz">جزء</option>
+      <option value="hizb">حزب</option>
+      <option value="rub">ربع حزب</option>
+    </select>
+    <div id="modeCtl"></div>
+  </div>
+  <div id="pageNote" class="small" style="display:none">عرض الصفحات بترقيم مصحف المدينة متاح لحفص حاليًا — ترقيم صفحات ورش يختلف.</div>
   <div id="selbar">
     <div class="fld s2"><label>السورة</label><select id="sura"></select></div>
     <div class="fld"><label>من آية</label><input id="from" type="number" min="1" value="1" inputmode="numeric"></div>

@@ -44,9 +44,41 @@ function fillSuraSel(){
 suraSel.onchange=()=>{const s=suraData(+suraSel.value);fromInp.value=1;toInp.value=s.a.length;parts=[];load()};
 fromInp.onchange=toInp.onchange=()=>{parts=[];load()};
 
+/* ---------- scope selector (surah / mushaf page / juz / hizb / rub) ---------- */
+function renderModeCtl(){
+  const mc=$('modeCtl');
+  $('selbar').style.display=(selMode==='sura')?'':'none';
+  if(selMode==='sura'){mc.innerHTML='';return}
+  if(selMode==='page'){
+    mc.innerHTML='<button class="pgnav" id="pgPrev" aria-label="الصفحة السابقة">‹</button><input id="pageNum" type="number" min="1" max="604" inputmode="numeric" value="'+curPage+'"><button class="pgnav" id="pgNext" aria-label="الصفحة التالية">›</button>';
+    $('pageNum').onchange=e=>{curPage=Math.max(1,Math.min(604,+e.target.value||1));e.target.value=curPage;parts=[];load()};
+    $('pgPrev').onclick=()=>{if(curPage>1){curPage--;$('pageNum').value=curPage;parts=[];load()}};
+    $('pgNext').onclick=()=>{if(curPage<604){curPage++;$('pageNum').value=curPage;parts=[];load()}};
+    return;
+  }
+  const max=selMode==='juz'?30:selMode==='hizb'?60:240;
+  let opts='';
+  for(let i=1;i<=max;i++){
+    const st0=partStart(selMode,i);
+    const lab=(selMode==='juz'?('الجزء '+JUZ_ORD[i-1]):(selMode==='hizb'?('الحزب '+arD(i)):('ربع '+arD(i))))+' — '+sname(st0[0]-1)+' '+arD(st0[1]);
+    opts+='<option value="'+i+'">'+lab+'</option>';
+  }
+  mc.innerHTML='<select id="partSel" class="sel">'+opts+'</select>';
+  $('partSel').onchange=()=>{parts=[];load()};
+}
+$('selMode').onchange=e=>{
+  selMode=e.target.value;
+  renderModeCtl();parts=[];load();
+};
+
 /* ---------- riwaya / reciter ---------- */
 function applyRiwaya(){
   $('riwayaTag').textContent = SET.riwaya==='warsh'?'ورش':'حفص';
+  // mushaf page view is Hafs-only (Warsh pagination differs from the Madinah print)
+  if(SET.riwaya==='warsh'&&selMode!=='sura'){selMode='sura';$('selMode').value='sura'}
+  $('selMode').disabled=(SET.riwaya==='warsh');
+  $('pageNote').style.display=(SET.riwaya==='warsh')?'':'none';
+  renderModeCtl();
   const rl=$('setReciter');rl.innerHTML='';
   const list=RECITERS[SET.riwaya];
   const cur=SET.riwaya==='warsh'?SET.reciterWarsh:SET.reciterHafs;
@@ -344,6 +376,7 @@ function boot(){
   applyTheme();
   syncAutoPlay();
   suraSel.value=0;fromInp.value=1;toInp.value=suraData(0).a.length;
+  renderModeCtl();
   applyRiwaya();
   const saved=(()=>{try{return localStorage.getItem(SKEY)}catch(_){return null}})();
   if(!tryRestore(saved)){parts=[];load()}
