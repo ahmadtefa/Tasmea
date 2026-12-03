@@ -215,3 +215,7 @@ body.theme-a #qcard{border:1px solid #e8ddba;background:
   #btnMain{min-height:calc(48px*var(--ts,1));font-size:calc(17px*var(--fs,1))}
   #subrow button{min-height:calc(40px*var(--ts,1))}
 }
+body.theme-b .phead, body.theme-b .pfoot{color:#e3c766;border-color:#c9a22788}
+body.theme-b .sbanner{color:#e3c766;border-color:#c9a22788}
+body.theme-b .rubmark{color:#e3c766}
+body.theme-b .rubmark .glyph{color:#c9a227}
