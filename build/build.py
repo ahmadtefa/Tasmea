@@ -55,7 +55,7 @@ app_js = '<script>\n' + '\n'.join([
 
 
 watchdog = '''<script>
-setTimeout(function(){
+function __tasWd(){
   if (window.__TASMEE_OK) return;
   var d=document.createElement('div');
   d.style.cssText='position:fixed;inset:0;z-index:9999;background:#0a3026;color:#f4f1e6;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Tahoma,Arial,sans-serif;text-align:center;padding:24px;font-size:20px;line-height:2';
@@ -66,7 +66,9 @@ setTimeout(function(){
     setTimeout(function(){location.reload(true)},400);
   };
   document.body.appendChild(d);
-},4500);
+}
+window.addEventListener('load',function(){setTimeout(__tasWd,2500)});
+setTimeout(__tasWd,12000);
 </script>
 '''
 
