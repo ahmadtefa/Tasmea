@@ -356,6 +356,33 @@ $('btnListen').onclick=()=>{
   setMsg('استمع للنطاق…');
   listenThenResume(done=>playAyahs(p.sura,p.from,p.to,done));
 };
+$('stallListen').onclick=()=>{
+  if(!st||!words.length)return;
+  const i=Math.min(st.pos,words.length-1),w=words[i];if(!w)return;
+  let j0=0;for(let k=i-1;k>=0&&words[k].ay===w.ay&&words[k].sura===w.sura;k--)j0++;
+  busy=true;killRec();stopAudio();hideStall();
+  const tm=hasTimings()?timingsFor(w.sura,w.ay):null;
+  const sm=(tm&&tm[j0]!==undefined)?Math.max(0,tm[j0]-120):0;
+  setMsg('استمع…');
+  playOneAyah(w.sura,w.ay,()=>{render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)},sm);
+};
+$('stallSkip').onclick=()=>{
+  if(!st||!words.length)return;
+  const i=Math.min(st.pos,words.length-1),w=words[i];
+  hideStall();
+  if(w){rev[i]=true;st.pos++;errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:'(تخطّي)'});logMistake(SET.riwaya,w.sura+1,w.ay,w.t,'(تخطّي)')}
+  resetSpeech();
+  if(st.pos>=words.length){finish();return}
+  render();renderStrip();lastAct=Date.now();lastProg=Date.now();stallRestarts=0;
+  try{killRec()}catch(_){}startRec();
+  setMsg('تخطّينا الكلمة — تابع من «'+(words[st.pos]?words[st.pos].t:'')+'»');
+};
+$('stallRetry').onclick=()=>{
+  hideStall();resetSpeech();lastAct=Date.now();lastProg=Date.now();stallRestarts=0;
+  try{killRec()}catch(_){}startRec();
+  const w=words[Math.min(st.pos,words.length-1)];
+  setMsg('أعد من كلمة «'+(w?w.t:'')+'»');
+};
 $('btnListenWord').onclick=()=>{
   const ps=pendPlay||lastStall;if(!ps||!(running||paused))return;
   const ay=ps.ay,j0=ps.j0,okT=ps.okT,sw=ps.sura;

@@ -233,10 +233,21 @@ function flat(){const out=[];segs.forEach(sg=>{const a0=sg.alts[0]||[];for(let j
 
 function onWords(){
   if(busy)return;clearTimeout(errTimer);errTimer=null;
-  const all=flat();const finToks=[];for(const t of all){if(!t.fin)break;finToks.push(t)}
+  const all=flat();
+  const posB=st.pos;
+  // recognizer revised its earlier tokens: resync the consumed pointer instead of waiting on tokens that will never come again
+  const allKey=all.map(t=>t.c[0]).join('\u0001');
+  if(st.cur>0&&prevAllKey){
+    const prev=prevAllKey.split('\u0001');
+    let changed=prev.length<st.cur;
+    for(let i=0;i<st.cur&&i<prev.length&&!changed;i++)if(prev[i]!==all[i].c[0])changed=true;
+    if(changed){st.cur=0;tent=st.pos}
+  }
+  prevAllKey=allKey;const finToks=[];for(const t of all){if(!t.fin)break;finToks.push(t)}
   const hasInterim=all.length>finToks.length;
   const evs=step(st,finToks,!hasInterim);
   for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
+  if(st.pos>posB){lastProg=Date.now();stallRestarts=0;hideStall()}
   if(showErr>=0&&rev[showErr]){showErr=-1;setPend(null)}
   if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
   const sim2=clone(st);const ev2=step(sim2,all,false);
@@ -248,6 +259,36 @@ function onWords(){
    if(er0.after>=3&&er)go();else errTimer=setTimeout(go,1400)}
 }
 
+/* ---------- stall guard: a session must never hang ---------- */
+const SIL_MS=window.__STALL_SILENCE||8000, NOPROG_MS=window.__STALL_NOPROG||15000, TICK_MS=window.__STALL_TICK||1000;
+let lastAct=0, lastProg=0, stallRestarts=0, stallTimer=null, prevAllKey='';
+function hideStall(){const b=$('stallbar');if(b)b.style.display='none'}
+function showStall(){
+  if(!running||busy||paused||!st||!words.length)return;
+  const i=Math.min(st.pos,words.length-1),w=words[i];
+  $('stallWord').textContent=w?('«'+w.t+'» — آية '+arD(w.ay)):'';
+  $('stallListen').style.display=(!assistAllowed&&sessMode==='final')?'none':'';
+  $('stallbar').style.display='flex';
+  setMsg('لم تصلني الكلمة الحالية — أعدها بوضوح، أو استمع لها، أو تخطَّها');
+}
+function stallReset(){lastAct=Date.now();lastProg=Date.now();stallRestarts=0;hideStall()}
+function stallKick(){
+  clearInterval(stallTimer);stallReset();
+  stallTimer=setInterval(()=>{
+    if(!running||busy||paused){lastAct=Date.now();lastProg=Date.now();return}
+    if(!st||st.pos>=words.length)return;
+    if($('stallbar').style.display==='flex')return;
+    const now=Date.now();
+    if(now-lastAct>SIL_MS){
+      if(stallRestarts<1){stallRestarts++;lastAct=Date.now();try{killRec()}catch(_){}resetSpeech();try{startRec()}catch(_){}}
+      else showStall();
+      return;
+    }
+    if(now-lastProg>NOPROG_MS)showStall();
+  },TICK_MS);
+}
+function stallStop(){clearInterval(stallTimer);stallTimer=null;hideStall()}
+
 /* ---------- recognition lifecycle (from v15) ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recSeq=0, recErrN=0, resumeSeq=0;
@@ -255,7 +296,7 @@ function killRec(){recSeq++;if(rec){const o=rec;rec=null;try{o.onend=null;o.onre
 function startRec(){
   killRec();const my=recSeq;const r=new SR();rec=r;
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
-  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;segs=[];
+  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;lastAct=Date.now();segs=[];
    for(let i=0;i<e.results.length;i++){const R=e.results[i];const alts=[];for(let k=0;k<R.length;k++)alts.push(R[k].transcript.split(/\s+/).map(norm).filter(Boolean));segs.push({alts,fin:R.isFinal})}
    onWords()};
   r.onend=()=>{if(my!==recSeq||rec!==r)return;if(r._dead)return;if(running&&!busy){resetSpeech();try{r.start()}catch(_){}}};
@@ -335,6 +376,7 @@ function pauseMsg(){
 }
 function pauseSession(){
   if(!running)return;
+  stallStop();
   running=false;paused=true;busy=false;resumeSeq++;killRec();stopAudio();releaseWake();
   setMsg(pauseMsg());
   setUI();render();saveState();
@@ -345,6 +387,7 @@ function resumeSession(){
   const wasOffer=restoreOffer;
   paused=false;running=true;busy=false;restoreOffer=false;
   stopAudio();syncWake();resetSpeech();startRec();savedPos=st.pos;
+  stallKick();
   const w=curWord();
   setMsg((wasOffer?'كمّلنا من حيث وقفت — ':'')+'تابع من '+(w?'كلمة «'+w.t+'» في الآية '+w.ay:'آخر كلمة'));
   setUI();render();saveState();
@@ -386,6 +429,7 @@ function finish(){
   const g=gradeSession();
   const durSec=sessStart?Math.round((Date.now()-sessStart)/1000):0;
   const p=parts[0];
+  stallStop();
   running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;killRec();stopAudio();setPend(null,true);syncWake();
   clearSaved();savedPos=-1;
   // persist report
@@ -467,6 +511,7 @@ function startSession(){
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
   stopAudio();if(!parts.length)load();else load();
   resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;syncWake();startRec();
+  stallKick();
   sessStart=Date.now();
   setMsg(sessMode==='test'||sessMode==='final'?'ابدأ القراءة من حفظك…':'ابدأ التلاوة…');
   setUI();
