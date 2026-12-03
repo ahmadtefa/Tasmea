@@ -2,10 +2,11 @@
 
 /* ---------- tabs ---------- */
 document.querySelectorAll('#tabs button').forEach(b=>{
-  b.onclick=()=>{
+  b.onclick=(e)=>{
     document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
     document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id===b.dataset.v));
     $('actions').style.display=(b.dataset.v==='view-tasmee')?'':'none';
+    if(e.isTrusted&&b.dataset.v==='view-tasmee'&&!running&&!paused&&sessMode!=='normal'){sessMode='normal';testHidden=false;assistAllowed=true;parts=[];load();setUI();setMsg('')}
     if(b.dataset.v==='view-progress')renderProgress();
     if(b.dataset.v==='view-settings')renderSettings();
   };
@@ -202,6 +203,7 @@ function nextMut(){
       mutResults.map(r=>'<div class="listrow"><span>'+r.q+'</span><span class="pill '+(r.ok?'g':'r')+'">'+(r.ok?'صحيح':'خطأ')+'</span></div>').join('');
     HISTORY.push({ts:Date.now(),sura:0,from:0,to:0,mode:'mut',words:mutQueue.length,correct:mutScore,mistakes:[],score:mutScore,pct,durSec:0,riwaya:SET.riwaya});
     saveHistory();
+    sessMode='normal';applyModeUI();
     document.querySelector('#tabs button[data-v="view-test"]').click();
     return;
   }
