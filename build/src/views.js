@@ -5,6 +5,7 @@ document.querySelectorAll('#tabs button').forEach(b=>{
   b.onclick=()=>{
     document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
     document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id===b.dataset.v));
+    $('actions').style.display=(b.dataset.v==='view-tasmee')?'':'none';
     if(b.dataset.v==='view-progress')renderProgress();
     if(b.dataset.v==='view-settings')renderSettings();
   };
@@ -178,11 +179,7 @@ $('btnFinalTest').onclick=()=>{
 $('btnReveal').onclick=()=>{
   // reveal current ayah temporarily
   const w=curWord();if(!w)return;
-  const k=ayStart(Math.min(st.pos,words.length-1));
-  for(let i=k;i<words.length&&words[i].ay===w.ay&&words[i].sura===w.sura;i++){
-    const el=document.querySelectorAll('#text .w')[i];
-  }
-  // simplest: temporarily disable hiding and re-render, then re-hide after 4s
+  // temporarily disable hiding and re-render, then re-hide after 4s
   const was=testHidden;testHidden=false;render();
   setTimeout(()=>{testHidden=was;render()},4000);
 };
@@ -286,9 +283,6 @@ $('btnDl').onclick=async()=>{
 $('btnClearDl').onclick=async()=>{await caches.delete(AUDIO_CACHE);renderDlList()};
 
 /* ---------- tajweed prototype (timing only, honest) ---------- */
-function tajNote(){
-  if(!SET.taj||!hasTimings()||!errCount)return;
-}
 function tajCheck(){
   // compare user's per-word pace vs Husary's for the current ayah; madd words flagged if much shorter
   if(!SET.taj||!hasTimings())return null;

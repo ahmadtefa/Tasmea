@@ -176,6 +176,7 @@ function onWords(){
   const evs=step(st,finToks,!hasInterim);
   for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
   if(showErr>=0&&rev[showErr]){showErr=-1;setPend(null)}
+  if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
   const sim2=clone(st);const ev2=step(sim2,all,false);
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
   render();

@@ -132,7 +132,7 @@ select.sel{padding:7px 10px;border-radius:10px;border:1px solid var(--line);back
 .chip{border:1px solid var(--line);background:var(--sec-bg);color:var(--sec-fg);border-radius:16px;padding:6px 13px;font-size:13px}
 .chip.on{background:var(--primary);color:#fff;border-color:var(--primary)}
 .tajnote{background:#fff8e1;border:1px solid #e6cf7a;color:#6b5b13;border-radius:10px;padding:8px 10px;font-size:13px;margin:6px 0}
-body.night .tajnote{background:#2a2410;border-color:#7a6a2a;color:#e8d68a}
+body.theme-b .tajnote{background:#2a2410;border-color:#7a6a2a;color:#e8d68a}
 .exp-badge{font-size:10.5px;background:#e6cf7a;color:#5b4a00;border-radius:8px;padding:1px 7px;font-weight:700}
 
 /* ============================================================
@@ -724,6 +724,7 @@ function onWords(){
   const evs=step(st,finToks,!hasInterim);
   for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
   if(showErr>=0&&rev[showErr]){showErr=-1;setPend(null)}
+  if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
   const sim2=clone(st);const ev2=step(sim2,all,false);
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
   render();
@@ -1002,6 +1003,7 @@ document.querySelectorAll('#tabs button').forEach(b=>{
   b.onclick=()=>{
     document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
     document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id===b.dataset.v));
+    $('actions').style.display=(b.dataset.v==='view-tasmee')?'':'none';
     if(b.dataset.v==='view-progress')renderProgress();
     if(b.dataset.v==='view-settings')renderSettings();
   };
@@ -1175,11 +1177,7 @@ $('btnFinalTest').onclick=()=>{
 $('btnReveal').onclick=()=>{
   // reveal current ayah temporarily
   const w=curWord();if(!w)return;
-  const k=ayStart(Math.min(st.pos,words.length-1));
-  for(let i=k;i<words.length&&words[i].ay===w.ay&&words[i].sura===w.sura;i++){
-    const el=document.querySelectorAll('#text .w')[i];
-  }
-  // simplest: temporarily disable hiding and re-render, then re-hide after 4s
+  // temporarily disable hiding and re-render, then re-hide after 4s
   const was=testHidden;testHidden=false;render();
   setTimeout(()=>{testHidden=was;render()},4000);
 };
@@ -1283,9 +1281,6 @@ $('btnDl').onclick=async()=>{
 $('btnClearDl').onclick=async()=>{await caches.delete(AUDIO_CACHE);renderDlList()};
 
 /* ---------- tajweed prototype (timing only, honest) ---------- */
-function tajNote(){
-  if(!SET.taj||!hasTimings()||!errCount)return;
-}
 function tajCheck(){
   // compare user's per-word pace vs Husary's for the current ayah; madd words flagged if much shorter
   if(!SET.taj||!hasTimings())return null;
