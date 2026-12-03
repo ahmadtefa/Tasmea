@@ -371,14 +371,14 @@ $('stallSkip').onclick=()=>{
   const i=Math.min(st.pos,words.length-1),w=words[i];
   hideStall();
   if(w){rev[i]=true;st.pos++;errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:'(تخطّي)'});logMistake(SET.riwaya,w.sura+1,w.ay,w.t,'(تخطّي)')}
-  resetSpeech();
+  softResetSpeech();
   if(st.pos>=words.length){finish();return}
   render();renderStrip();lastAct=Date.now();lastProg=Date.now();stallRestarts=0;
   try{killRec()}catch(_){}startRec();
   setMsg('تخطّينا الكلمة — تابع من «'+(words[st.pos]?words[st.pos].t:'')+'»');
 };
 $('stallRetry').onclick=()=>{
-  hideStall();resetSpeech();lastAct=Date.now();lastProg=Date.now();stallRestarts=0;
+  hideStall();softResetSpeech();lastAct=Date.now();lastProg=Date.now();stallRestarts=0;
   try{killRec()}catch(_){}startRec();
   const w=words[Math.min(st.pos,words.length-1)];
   setMsg('أعد من كلمة «'+(w?w.t:'')+'»');

@@ -187,7 +187,17 @@ function render(){
   updStrip();
 }
 
-function resetSpeech(){segs=[];st.cur=0;tent=st.pos;clearTimeout(errTimer);errTimer=null}
+function resetSpeech(){segs=[];segsBase=null;st.cur=0;tent=st.pos;clearTimeout(errTimer);errTimer=null}
+/* soft reset for recognizer restarts: keep the consumed pointer st.cur and hand the old transcript to the new recognizer session, so the word index only ever advances */
+function softResetSpeech(){if(segs.length)segsBase=segs.slice();segs=[];tent=st.pos;clearTimeout(errTimer);errTimer=null}
+function mergeSegs(base,fresh){
+  if(!base||!base.length)return fresh;
+  if(!fresh.length)return base;
+  const n=Math.min(3,base.length,fresh.length);let same=true;
+  for(let i=0;i<n;i++){const a=(base[i].alts[0]||[]).join(' '),b=(fresh[i].alts[0]||[]).join(' ');if(a!==b){same=false;break}}
+  if(same&&fresh.length>=base.length)return fresh;
+  return base.concat(fresh);
+}
 function ayStart(i){let k=i;while(k>0&&words[k-1].ay===words[i].ay&&words[k-1].sura===words[i].sura)k--;return k}
 
 /* ---------- error handling (self-correcting feedback) ---------- */
@@ -208,8 +218,7 @@ function handleErr(r){
   const tm=hasTimings()?timingsFor(w.sura,w.ay):null;
   let cnt=0;while(k+cnt<words.length&&words[k+cnt].ay===w.ay&&words[k+cnt].sura===w.sura)cnt++;
   const okT=tm&&tm.length===cnt&&tm[j0]!==undefined;
-  if(okT){errWord=true;for(let j=i;j<k+cnt;j++)rev[j]=false;st.pos=i}
-  else{errWord=false;for(let j=k;j<k+cnt;j++)rev[j]=false;st.pos=k}
+  errWord=okT; /* never rewind: st.pos already sits at the errored word; revealed words stay revealed */
   lastStall={ay:w.ay,sura:w.sura,j0:j0,okT:okT};updLW();saveState();
   errBox(w, r.kind==='wrong'?r.said:null, r.kind);
   render();
@@ -222,8 +231,8 @@ function handleErr(r){
     setMsg('توقفت عند كلمة «'+w.t+'» في الآية '+w.ay+'، استمع ثم تابع');
     playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)},Math.max(0,tm[j0]-120));
   }else{
-    setMsg('غلطت في الآية '+w.ay+'، استمع للآية كاملة ثم أعدها');
-    playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('أعد الآية من أولها');resetSpeech();resumeMic(700)});
+    setMsg('غلطت في الآية '+w.ay+'، استمع للآية كاملة ثم تابع من كلمتك');
+    playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)});
   }
 }
 function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)return;busy=false;if(running)startRec()},ms)}
@@ -261,7 +270,7 @@ function onWords(){
 
 /* ---------- stall guard: a session must never hang ---------- */
 const SIL_MS=window.__STALL_SILENCE||8000, NOPROG_MS=window.__STALL_NOPROG||15000, TICK_MS=window.__STALL_TICK||1000;
-let lastAct=0, lastProg=0, stallRestarts=0, stallTimer=null, prevAllKey='';
+let lastAct=0, lastProg=0, stallRestarts=0, stallTimer=null, prevAllKey='', segsBase=null;
 function hideStall(){const b=$('stallbar');if(b)b.style.display='none'}
 function showStall(){
   if(!running||busy||paused||!st||!words.length)return;
@@ -280,7 +289,7 @@ function stallKick(){
     if($('stallbar').style.display==='flex')return;
     const now=Date.now();
     if(now-lastAct>SIL_MS){
-      if(stallRestarts<1){stallRestarts++;lastAct=Date.now();try{killRec()}catch(_){}resetSpeech();try{startRec()}catch(_){}}
+      if(stallRestarts<1){stallRestarts++;lastAct=Date.now();try{killRec()}catch(_){}softResetSpeech();try{startRec()}catch(_){}}
       else showStall();
       return;
     }
@@ -294,19 +303,20 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recSeq=0, recErrN=0, resumeSeq=0;
 function killRec(){recSeq++;if(rec){const o=rec;rec=null;try{o.onend=null;o.onresult=null;o.onerror=null;o.abort()}catch(_){}}}
 function startRec(){
-  killRec();const my=recSeq;const r=new SR();rec=r;
+  killRec();const my=recSeq;const r=new SR();rec=r;r._base=segsBase;segsBase=null;
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
-  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;lastAct=Date.now();segs=[];
-   for(let i=0;i<e.results.length;i++){const R=e.results[i];const alts=[];for(let k=0;k<R.length;k++)alts.push(R[k].transcript.split(/\s+/).map(norm).filter(Boolean));segs.push({alts,fin:R.isFinal})}
+  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;lastAct=Date.now();
+   const fresh=[];for(let i=0;i<e.results.length;i++){const R=e.results[i];const alts=[];for(let k=0;k<R.length;k++)alts.push(R[k].transcript.split(/\s+/).map(norm).filter(Boolean));fresh.push({alts,fin:R.isFinal})}
+   segs=mergeSegs(r._base,fresh);
    onWords()};
-  r.onend=()=>{if(my!==recSeq||rec!==r)return;if(r._dead)return;if(running&&!busy){resetSpeech();try{r.start()}catch(_){}}};
+  r.onend=()=>{if(my!==recSeq||rec!==r)return;if(r._dead)return;if(running&&!busy){softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){}}};
   r.onerror=e=>{
    if(e.error==='not-allowed'||e.error==='service-not-allowed'){running=false;releaseWake();setUI();alert('اسمح للميكروفون من إعدادات المتصفح');return}
    if(e.error==='audio-capture'){r._dead=true;pauseSession();return}
    r._dead=true;
    if(!running||busy)return;
    recErrN++;const d=Math.min(20000,700*Math.pow(2,Math.min(recErrN,5)));
-   setTimeout(()=>{if(running&&!busy&&rec===r){resetSpeech();startRec()}},d);
+   setTimeout(()=>{if(running&&!busy&&rec===r){softResetSpeech();startRec()}},d);
   };
   try{r.start()}catch(_){}
 }
@@ -386,7 +396,7 @@ function resumeSession(){
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
   const wasOffer=restoreOffer;
   paused=false;running=true;busy=false;restoreOffer=false;
-  stopAudio();syncWake();resetSpeech();startRec();savedPos=st.pos;
+  stopAudio();syncWake();softResetSpeech();startRec();savedPos=st.pos;
   stallKick();
   const w=curWord();
   setMsg((wasOffer?'كمّلنا من حيث وقفت — ':'')+'تابع من '+(w?'كلمة «'+w.t+'» في الآية '+w.ay:'آخر كلمة'));
