@@ -650,7 +650,7 @@ function resolveParts(){
 function scopeName(){
   // short human name of the current scope for stats/report
   const p=parts[0];
-  if(selMode==='page'){const pg=PG.pages[curPage-1];return 'صفحة '+arD(curPage)+' ('+ayatWord(pg.count)+'' — الجزء '+JUZ_ORD[pg.juz-1]+' — '+sname(p.sura)+' '+arD(p.from)+'–'+arD(p.to)+(parts.length>1?' إلى '+sname(parts[parts.length-1].sura)+' '+arD(parts[parts.length-1].to):'')}
+  if(selMode==='page'){const pg=PG.pages[curPage-1];return 'صفحة '+arD(curPage)+' ('+ayatWord(pg.count)+') — الجزء '+'+JUZ_ORD[pg.juz-1]+' — '+sname(p.sura)+' '+arD(p.from)+'–'+arD(p.to)+(parts.length>1?' إلى '+sname(parts[parts.length-1].sura)+' '+arD(parts[parts.length-1].to):'')}
   if(selMode==='juz'){const n=+$('partSel').value;return 'الجزء '+JUZ_ORD[n-1]}
   if(selMode==='hizb'){const n=+$('partSel').value;return 'الحزب '+arD(n)}
   if(selMode==='rub'){const n=+$('partSel').value;return 'ربع الحزب '+arD(n)}
