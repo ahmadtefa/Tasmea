@@ -106,3 +106,11 @@ Known caveats: Warsh text beta (نُنْشِرُهَا at 2:259 vs classical ن�
 - Fix: boot watchdog in build.py head (checks __TASMEE_OK 2.5s after window load + 12s fallback; overlay offers one-tap SW/cache clear + reload). Flag set at end of views.js boot().
 - Remediation told to parent: Khaled closes & reopens the app once.
 - Headless artifact noted: synthetic single tap on <select> may commit adjacent option (in-page popup) — test-stack artifact, not app bug.
+
+## Stall guard (sw tasmee-v17-8, commit a57ec38, Dec 3 22:34)
+- Matcher audit over ALL 6,236 ayahs / 77,797 words (harness.js, harness2.js): 0 self-match failures; modern-orthography (marks stripped) 0 fails; hamza-seat-dropped 0 fails. norm() unchanged. Near-miss note: "نبئ"->"نبي" vs "نبا" passes thr 0.667>=0.66 by epsilon.
+- Real hang mechanism: ASR revising earlier tokens misaligns st.cur; repeat-lookback can eat the current word; pure silence. Recognition keeps delivering so handleErr never fires.
+- Fixes: (1) onWords revision resync (prevAllKey prefix compare -> st.cur=0+tent=st.pos); (2) stall watchdog in session.js: TICK 1s; silence >8s -> one killRec+resetSpeech+startRec; still silent -> showStall; no-progress >15s -> showStall. Timings overridable via window.__STALL_*.
+- UI: #stallbar with #stallWord + استمع لهذه الكلمة (btnListenWord pattern, j0 = word index within ayah) / متابعة المحاولة (reset+restart) / تخطَّ الكلمة (rev=true, pos++, errCount+logMistake said='(تخطّي)').
+- jsdom stubbed-recognizer test (/tmp/stall_test.js): 5:27 fed word-by-word -> 8/24; silence -> rec restarted, stallbar at ~2.1s showing «قُرْبَانًا»; skip -> 9/24 with 1 logged mistake; rest fed -> 24/24, report shown, 0 errors.
+- Live verified on cloud browser (mobile viewport): sw tasmee-v17-8 served, __TASMEE_OK true, 114 surahs, stallbar hidden on boot, 0 console errors/warnings.
