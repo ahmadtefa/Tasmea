@@ -99,3 +99,10 @@ Known caveats: Warsh text beta (نُنْشِرُهَا at 2:259 vs classical ن�
 - load() now resets #view-tasmee scrollTop=0 — page changes used to keep old scroll (explained "2 ayahs + empty space").
 - Header overlap: measured appheadBottom==viewTop (no structural overlap); header opaque already.
 - LESSON: never partial-string-patch JS lines with mixed Arabic; rebuild the whole line from git orig + ASCII-safe regex. Two broken pushes (~30s live) caught by jsdom immediately.
+
+## 2026-12-03 21:57 — "surah picker dead" live bug (sw tasmee-v17-7)
+- Live page verified healthy: real taps, all 5 scopes, 3 themes, surah change commits (يس 1–83), console clean.
+- Root cause: Khaled's phone stuck on a dead-JS cached shell from the two broken pushes ~20:47 (he was testing then). Static HTML ships <select id="sura"> EMPTY (filled by JS boot) → dead shell = inert/empty picker = his exact symptom.
+- Fix: boot watchdog in build.py head (checks __TASMEE_OK 2.5s after window load + 12s fallback; overlay offers one-tap SW/cache clear + reload). Flag set at end of views.js boot().
+- Remediation told to parent: Khaled closes & reopens the app once.
+- Headless artifact noted: synthetic single tap on <select> may commit adjacent option (in-page popup) — test-stack artifact, not app bug.
