@@ -97,23 +97,20 @@ function updStats(){
 }
 
 function render(){
-  let html='', lastKey=null;
+  let html='', spans='';
   const follow=(running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1;
   words.forEach((w,i)=>{
-    const key=w.sura+':'+w.ay;
-    if(key!==lastKey && i>0) html+='<br>';
-    lastKey=key;
     let c='w';
     if(i===showErr)c+=' bad';
     else if(rev[i])c+=' ok';
     else if(i>=st.pos&&i<tent)c+=' ok';
     else if(testHidden||SET.hide){c+=' hid'}
     if(i===follow)c+=' cur';
-    const shown=(c.includes('hid'))? w.t.replace(/./g,'ـ') : w.t;
-    html+='<span class="'+c+'">'+w.t+'</span> ';
+    spans+='<span class="'+c+'">'+w.t+'</span> ';
     if(i===words.length-1||words[i+1].ay!==w.ay||words[i+1].sura!==w.sura){
       const bd=(showErr>=0&&words[showErr]&&words[showErr].ay===w.ay&&words[showErr].sura===w.sura)?' baday':'';
-      html+='<span class="num'+bd+'" onclick="hearAyah('+w.sura+','+w.ay+')">'+w.ay+'</span> ';
+      html+='<div class="ay"><div class="ayw">'+spans+'</div><span class="num'+bd+'" onclick="hearAyah('+w.sura+','+w.ay+')">'+w.ay+'</span></div>';
+      spans='';
     }
   });
   $('text').innerHTML=html;

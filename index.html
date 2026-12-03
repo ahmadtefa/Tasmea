@@ -57,12 +57,15 @@ select,input{font-size:calc(16px*var(--fs,1));font-family:Tahoma,Arial,sans-seri
 #headstats{flex:1;font-size:calc(11.5px*var(--fs,1));line-height:1.5;color:var(--head-fg);opacity:.95}
 
 #views{flex:1 1 auto;overflow:hidden;position:relative}
-.view{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:8px 10px 120px;display:none}
+.view{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:8px 10px calc(190px*var(--ts,1));display:none}
 .view.on{display:block}
 
 /* ---------- tasmee text ---------- */
 #qcard{background:var(--card-bg);border-radius:14px;padding:10px 12px;margin:4px 0 10px;box-shadow:var(--card-shadow)}
 #text{font-family:"Amiri","Noto Naskh Arabic","Traditional Arabic",serif;font-size:calc(29px*var(--fs,1));line-height:2.15}
+.ay{display:flex;align-items:baseline;gap:8px;margin:3px 0}
+.ayw{flex:1;min-width:0;line-height:2.15}
+.ay .num{flex:0 0 auto;min-width:calc(28px*var(--fs,1));text-align:center}
 .w{padding:0 3px;border-radius:6px;transition:background .25s}
 .w.ok{background:var(--ok-soft)}
 .w.bad{background:var(--red-soft)}
@@ -165,7 +168,7 @@ body.theme-b{
   --inp-bg:#0e3428; --inp-fg:#e9f2ec;
   --seg-todo:#123527; --seg-ok:#2f8f5f; --seg-err:#a03d35;
   --ring-bg:#123527; --ring-fg:#c9a227;
-  --ok-soft:#13483036; --red-soft:#5c201c66; --hid-bg:#1e4d3a; --cur-ring:#c9a227; --cur-bg:#1a4633;
+  --ok-soft:#13483036; --red-soft:#5c201c66; --hid-bg:#2a6e4f; --cur-ring:#c9a227; --cur-bg:#1a4633;
   --msg-fg:#e3c766; --errbox-bg:#33150f;
   --primary:linear-gradient(135deg,#c9a227,#a8861c); --sec-bg:#123527; --sec-fg:#cfe0d6;
   --tabs-bg:#07231b; --tab-on:#e3c766; --stat-bg:#0c2f23;
@@ -656,23 +659,20 @@ function updStats(){
 }
 
 function render(){
-  let html='', lastKey=null;
+  let html='', spans='';
   const follow=(running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1;
   words.forEach((w,i)=>{
-    const key=w.sura+':'+w.ay;
-    if(key!==lastKey && i>0) html+='<br>';
-    lastKey=key;
     let c='w';
     if(i===showErr)c+=' bad';
     else if(rev[i])c+=' ok';
     else if(i>=st.pos&&i<tent)c+=' ok';
     else if(testHidden||SET.hide){c+=' hid'}
     if(i===follow)c+=' cur';
-    const shown=(c.includes('hid'))? w.t.replace(/./g,'ـ') : w.t;
-    html+='<span class="'+c+'">'+w.t+'</span> ';
+    spans+='<span class="'+c+'">'+w.t+'</span> ';
     if(i===words.length-1||words[i+1].ay!==w.ay||words[i+1].sura!==w.sura){
       const bd=(showErr>=0&&words[showErr]&&words[showErr].ay===w.ay&&words[showErr].sura===w.sura)?' baday':'';
-      html+='<span class="num'+bd+'" onclick="hearAyah('+w.sura+','+w.ay+')">'+w.ay+'</span> ';
+      html+='<div class="ay"><div class="ayw">'+spans+'</div><span class="num'+bd+'" onclick="hearAyah('+w.sura+','+w.ay+')">'+w.ay+'</span></div>';
+      spans='';
     }
   });
   $('text').innerHTML=html;
