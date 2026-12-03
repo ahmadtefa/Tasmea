@@ -95,5 +95,5 @@ jobs:
           TAG="build-${{ github.run_number }}"
           gh release create "$TAG" dist/apk/tasmee.apk dist/setup/tasmee-setup.exe \
             --title "تسميع - نسخة ${{ github.run_number }}" \
-            --notes "أندرويد: حمّل tasmee.apk وثبّته (اسمح بالتثبيت من مصادر غير معروفة لو طلب). ويندوز: حمّل tasmee-setup.exe وشغّله (لو ظهرت رسالة SmartScreen دوس More info ثم Run anyway). التحديثات اللي على الموقع بتظهر في البرنامج تلقائيا." \
+            --notes "ويندوز (الأفضل): افتح الرابط https://khaledabdelsame84-create.github.io/Tasmea/ في Edge أو Chrome ثم ثبّته من شريط العنوان، وهو بيتحدث تلقائيا. ملف tasmee-setup.exe متاح كبديل: غير موقّع بشهادة، فممكن يظهر ويندوز تنبيه SmartScreen أو Smart App Control، ولو ما تحبش تكمل استخدم طريقة المتصفح. أندرويد: حمّل tasmee.apk وثبّته (ممكن يطلب السماح بالتثبيت من مصادر غير معروفة). التحديثات اللي على الموقع بتظهر في البرنامج تلقائيا." \
             --latest
