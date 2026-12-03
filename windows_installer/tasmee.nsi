@@ -13,9 +13,6 @@ BrandingText "تسميع - مراجعة الحفظ"
 !define MUI_ICON "tasmee.ico"
 !define MUI_UNICON "tasmee.ico"
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$WINDIR\System32\wscript.exe"
-!define MUI_FINISHPAGE_RUN_PARAMETERS '"$INSTDIR\tasmee.vbs"'
-!define MUI_FINISHPAGE_RUN_TEXT "Open Tasmee now"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
