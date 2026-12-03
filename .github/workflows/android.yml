@@ -34,6 +34,8 @@ jobs:
           flutter create --project-name tasmee_app --org com.khaled.tasmee --platforms=android .
           python3 tool/patch_manifest.py
           flutter pub get
+          # newer Android Gradle Plugin rejects the old proguard file name used by the webview plugin
+          sed -i "s/proguard-android.txt/proguard-android-optimize.txt/" $HOME/.pub-cache/hosted/pub.dev/flutter_inappwebview_android-*/android/build.gradle
           dart run flutter_launcher_icons
           dart run flutter_native_splash:create
 
