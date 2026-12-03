@@ -92,3 +92,10 @@ Known caveats: Warsh text beta (نُنْشِرُهَا at 2:259 vs classical ن�
 - Visually verified 390x844 all 3 themes, fs s/m/l, hidden+revealed, p1/2/42/293/604, juz30, warsh note. jsdom smoke clean.
 - Reported to parent with 5 screenshots. Awaiting next feedback.
 - GOTCHA: real CSS source is build/src/style.css (index.css does NOT exist — a phantom was accidentally committed once and removed). JS views in session.js/views.js. sw cache version in root sw.js. build.py assembles index.html.
+
+## 2026-12-03 20:50 — parent round-2 fixes (sw tasmee-v17-6)
+- Count "٦ vs ١٥" was a misread of Arabic-Indic digits; counts verified correct on live DOM (600=21,601=17,602=14,603=14,604=15,293=11,48=1). Stats line now bigger/bolder + proper Arabic plurals via ayatWord() (آية واحدة/آيتان/آيات/آية).
+- Bottom action bar (#actions) now opaque full-width backdrop — no content bleed-through mid-scroll.
+- load() now resets #view-tasmee scrollTop=0 — page changes used to keep old scroll (explained "2 ayahs + empty space").
+- Header overlap: measured appheadBottom==viewTop (no structural overlap); header opaque already.
+- LESSON: never partial-string-patch JS lines with mixed Arabic; rebuild the whole line from git orig + ASCII-safe regex. Two broken pushes (~30s live) caught by jsdom immediately.
