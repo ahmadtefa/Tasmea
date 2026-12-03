@@ -384,3 +384,4 @@ function boot(){
   $('hintLine').textContent='افتح الصفحة في Chrome واسمح للميكروفون. التعرف على الكلام يحتاج إنترنت. البرنامج يقارن الكلمات فقط ولا يتحقق من التجويد.';
 }
 boot();
+window.__TASMEE_OK=true;

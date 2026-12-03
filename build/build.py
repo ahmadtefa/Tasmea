@@ -53,6 +53,23 @@ app_js = '<script>\n' + '\n'.join([
     read('session.js'), read('views.js')
 ]) + '\n</script>\n'
 
+
+watchdog = '''<script>
+setTimeout(function(){
+  if (window.__TASMEE_OK) return;
+  var d=document.createElement('div');
+  d.style.cssText='position:fixed;inset:0;z-index:9999;background:#0a3026;color:#f4f1e6;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:Tahoma,Arial,sans-serif;text-align:center;padding:24px;font-size:20px;line-height:2';
+  d.textContent='حدث خطأ في تحميل التطبيق — اضغط هنا لإعادة التحميل';
+  d.onclick=function(){
+    try{navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()});});}catch(e){}
+    try{caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)});});}catch(e){}
+    setTimeout(function(){location.reload(true)},400);
+  };
+  document.body.appendChild(d);
+},4500);
+</script>
+'''
+
 sw_reg = '''<script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
@@ -64,6 +81,6 @@ if ('serviceWorker' in navigator) {
 </body></html>
 '''
 
-out = head + read('body.html') + '\n' + data_js + app_js + sw_reg
+out = head + watchdog + read('body.html') + '\n' + data_js + app_js + sw_reg
 (ROOT / 'index.html').write_text(out, encoding='utf-8')
 print('wrote index.html:', len(out.encode('utf-8')), 'bytes')
