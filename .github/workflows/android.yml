@@ -1,10 +1,11 @@
-name: Build Android APK
+name: Build Android APK and Windows setup
 
 on:
   push:
     branches: [main]
     paths:
       - 'android_app/**'
+      - 'windows_installer/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -12,7 +13,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,12 +57,43 @@ jobs:
           $APKSIGNER verify --print-certs tasmee.apk | head -3
           ls -la tasmee.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: tasmee.apk
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build setup.exe with NSIS
+        working-directory: windows_installer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis
+          pip install pillow
+          python3 -c "from PIL import Image; Image.open('../icons/icon-512.png').convert('RGBA').save('tasmee.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+          makensis -V2 tasmee.nsi
+          ls -la tasmee-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup
+          path: windows_installer/tasmee-setup.exe
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          TAG="android-${{ github.run_number }}"
-          gh release create "$TAG" tasmee.apk \
-            --title "تسميع - أندرويد (build ${{ github.run_number }})" \
-            --notes "ملف التثبيت: tasmee.apk. حمّله على الموبايل وثبّته (اسمح بالتثبيت من مصادر غير معروفة لو طلب). التحديثات اللي على الموقع بتظهر في التطبيق تلقائيا من غير تثبيت جديد." \
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" dist/apk/tasmee.apk dist/setup/tasmee-setup.exe \
+            --title "تسميع - نسخة ${{ github.run_number }}" \
+            --notes "أندرويد: حمّل tasmee.apk وثبّته (اسمح بالتثبيت من مصادر غير معروفة لو طلب). ويندوز: حمّل tasmee-setup.exe وشغّله (لو ظهرت رسالة SmartScreen دوس More info ثم Run anyway). التحديثات اللي على الموقع بتظهر في البرنامج تلقائيا." \
             --latest
