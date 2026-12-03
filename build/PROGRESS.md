@@ -84,3 +84,11 @@ Sources:
 - [x] Fixes during verification: action bar hidden off-tasmee; tajCheck wired into onWords; trusted tap on تسميع tab exits test/mut mode; mut quiz resets mode at end
 - [x] Final release build-7: tasmee.apk (45.8MB) + tasmee-setup.exe (403KB), CI run 47163569598 success; final report sent to parent
 Known caveats: Warsh text beta (نُنْشِرُهَا at 2:259 vs classical نُنْشِزُهَا); tajweed experimental (timing only); mic/wake-lock/APK install need a real device.
+
+## 2026-12-03 20:45 — mushaf page view + regressions shipped (sw tasmee-v17-5)
+- Fixed parent's 3 regressions: per-ayah block w/ fixed number column; view bottom padding clears action bar at all font steps (verified p604 bottom @ fs-l); theme-b hidden boxes + mushaf frame contrast (gold #e3c766/#c9a227 overrides).
+- 604-page Madinah view: scopes surah/page/juz/hizb/rub', page frame (juz right/surah left, footer page no, ۞ markers, banners+basmala except 1/9), auto-next page, khatma @604, history carries scope. Warsh forced to surah mode + note.
+- Pagination verified: quran.com v4 vs alquran.cloud, 6236 ayahs, 0 page / 0 juz / 1 rub' mismatch (15:49, adjudicated to quran.com via ۞ in shipped text).
+- Visually verified 390x844 all 3 themes, fs s/m/l, hidden+revealed, p1/2/42/293/604, juz30, warsh note. jsdom smoke clean.
+- Reported to parent with 5 screenshots. Awaiting next feedback.
+- GOTCHA: real CSS source is build/src/style.css (index.css does NOT exist — a phantom was accidentally committed once and removed). JS views in session.js/views.js. sw cache version in root sw.js. build.py assembles index.html.
