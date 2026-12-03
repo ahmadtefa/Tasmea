@@ -75,10 +75,12 @@ Sources:
   index.html (same delivery shape as v15). Old engine (norm/wlev/step/handleErr/
   pause-resume/wake-lock) ports over unchanged where possible — see git history v15.
 
-## Status / next steps
+## Status — COMPLETE (2026-12-03, release build-7)
 - [x] Warsh verification + data assets
-- [x] Mutashabihat dataset
-- [ ] App rewrite (structure + themes + all features) — IN PROGRESS
-- [ ] sw.js offline-audio support + cache bump
-- [ ] Browser verification (phone size screenshots, light/night/all 3 themes, each feature)
-- [ ] Final: bump sw cache, trigger CI, verify release build-7 APK+exe, final report
+- [x] Mutashabihat dataset (1413 pairs; samples verified: 2:255~3:2, 16:110~16:119, 30:36~42:48)
+- [x] App rewrite (structure + 3 themes + all 13 features)
+- [x] sw.js offline-audio support (tas16-audio cache) + cache bumped (tasmee-v16-3)
+- [x] Browser verification at 390x844: all 3 themes, 4 views, riwaya switch, mut flow, audio via real tap; jsdom boot clean
+- [x] Fixes during verification: action bar hidden off-tasmee; tajCheck wired into onWords; trusted tap on تسميع tab exits test/mut mode; mut quiz resets mode at end
+- [x] Final release build-7: tasmee.apk (45.8MB) + tasmee-setup.exe (403KB), CI run 47163569598 success; final report sent to parent
+Known caveats: Warsh text beta (نُنْشِرُهَا at 2:259 vs classical نُنْشِزُهَا); tajweed experimental (timing only); mic/wake-lock/APK install need a real device.
