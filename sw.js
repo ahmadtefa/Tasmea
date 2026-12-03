@@ -1,5 +1,5 @@
 /* tasmee service worker — shell cache only; the app itself stays network-first so updates land. */
-const CACHE = 'tasmee-v15-1';
+const CACHE = 'tasmee-v15-2';
 const SHELL = [
   './',
   './index.html',
