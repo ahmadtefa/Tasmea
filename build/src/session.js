@@ -23,6 +23,7 @@ let sessStart=0, firstTryOk=0;
 let selMode='sura', curPage=1;
 const JUZ_ORD=['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر','الثالث عشر','الرابع عشر','الخامس عشر','السادس عشر','السابع عشر','الثامن عشر','التاسع عشر','العشرون','الحادي والعشرون','الثاني والعشرون','الثالث والعشرون','الرابع والعشرون','الخامس والعشرون','السادس والعشرون','السابع والعشرون','الثامن والعشرون','التاسع والعشرون','الثلاثون'];
 function arD(n){ return String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[+d]); }
+function ayatWord(n){ if(n===1)return 'آية واحدة'; if(n===2)return 'آيتان'; if(n<=10)return arD(n)+' آيات'; return arD(n)+' آية'; }
 function rangeSplit(s1,a1,s2,a2){
   // contiguous mushaf range -> parts split at surah boundaries (0-based sura)
   const out=[];let s=s1,a=a1;
@@ -88,6 +89,7 @@ function load(){
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
   setMsg(''); $('msg').classList.remove('pz');
   clearSaved(); savedPos=-1;
+  const tv=$('view-tasmee'); if(tv)tv.scrollTop=0;
   renderStrip(); render();
 }
 

@@ -68,7 +68,7 @@ select,input{font-size:calc(16px*var(--fs,1));font-family:Tahoma,Arial,sans-seri
 #acc .ring-bg{fill:none;stroke:var(--ring-bg);stroke-width:5}
 #acc .ring-fg{fill:none;stroke:var(--ring-fg);stroke-width:5;stroke-linecap:round}
 #acc .pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:calc(12px*var(--fs,1));font-weight:700;color:var(--head-fg)}
-#headstats{flex:1;font-size:calc(11.5px*var(--fs,1));line-height:1.5;color:var(--head-fg);opacity:.95}
+#headstats{flex:1;font-size:calc(12.5px*var(--fs,1));font-weight:600;line-height:1.55;color:var(--head-fg)}
 
 #views{flex:1 1 auto;overflow:hidden;position:relative}
 .view{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:8px 10px calc(190px*var(--ts,1));display:none}
@@ -100,11 +100,11 @@ select,input{font-size:calc(16px*var(--fs,1));font-family:Tahoma,Arial,sans-seri
 .small{font-size:calc(12.5px*var(--fs,1));color:var(--dim)}
 
 /* ---------- primary actions ---------- */
-#actions{position:fixed;bottom:64px;left:50%;transform:translateX(-50%);width:min(94%,520px);z-index:40;display:flex;flex-direction:column;gap:6px}
-#btnMain{width:100%;min-height:calc(62px*var(--ts,1));border:0;border-radius:16px;font-size:calc(19px*var(--fs,1));font-weight:700;color:#fff;background:var(--primary);box-shadow:0 4px 14px #0005;display:flex;align-items:center;justify-content:center;gap:10px}
+#actions{position:fixed;bottom:64px;left:50%;transform:translateX(-50%);width:min(100%,760px);z-index:40;display:flex;flex-direction:column;gap:6px;align-items:center;background:var(--bg);border-top:1px solid var(--line);padding:8px 0 6px}
+#btnMain{width:min(94%,520px);min-height:calc(62px*var(--ts,1));border:0;border-radius:16px;font-size:calc(19px*var(--fs,1));font-weight:700;color:#fff;background:var(--primary);box-shadow:0 4px 14px #0005;display:flex;align-items:center;justify-content:center;gap:10px}
 #btnMain.rec{background:var(--red)}
 #btnMain .mic{font-size:calc(23px*var(--fs,1))}
-#subrow{display:flex;gap:6px}
+#subrow{display:flex;gap:6px;width:min(94%,520px)}
 #subrow button{flex:1;min-height:calc(50px*var(--ts,1));border:0;border-radius:12px;font-size:calc(13.5px*var(--fs,1));font-weight:600;background:var(--sec-bg);color:var(--sec-fg)}
 #subrow button:disabled{opacity:.45}
 #stopaud{position:fixed;bottom:128px;left:50%;transform:translateX(-50%);width:min(92%,480px);z-index:60;box-shadow:0 3px 12px #0006;border:0;border-radius:12px;min-height:calc(46px*var(--ts,1));background:var(--red);color:#fff;font-size:calc(16px*var(--fs,1));display:none}
@@ -615,6 +615,7 @@ let sessStart=0, firstTryOk=0;
 let selMode='sura', curPage=1;
 const JUZ_ORD=['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر','الثالث عشر','الرابع عشر','الخامس عشر','السادس عشر','السابع عشر','الثامن عشر','التاسع عشر','العشرون','الحادي والعشرون','الثاني والعشرون','الثالث والعشرون','الرابع والعشرون','الخامس والعشرون','السادس والعشرون','السابع والعشرون','الثامن والعشرون','التاسع والعشرون','الثلاثون'];
 function arD(n){ return String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[+d]); }
+function ayatWord(n){ if(n===1)return 'آية واحدة'; if(n===2)return 'آيتان'; if(n<=10)return arD(n)+' آيات'; return arD(n)+' آية'; }
 function rangeSplit(s1,a1,s2,a2){
   // contiguous mushaf range -> parts split at surah boundaries (0-based sura)
   const out=[];let s=s1,a=a1;
@@ -680,6 +681,7 @@ function load(){
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
   setMsg(''); $('msg').classList.remove('pz');
   clearSaved(); savedPos=-1;
+  const tv=$('view-tasmee'); if(tv)tv.scrollTop=0;
   renderStrip(); render();
 }
 
