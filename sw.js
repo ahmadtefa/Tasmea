@@ -1,5 +1,5 @@
 /* tasmee service worker — shell cache + downloaded audio cache (offline mode). */
-const CACHE = 'tasmee-v17-10';
+const CACHE = 'tasmee-v17-11';
 const AUDIO = 'tas16-audio';
 const SHELL = [
   './',
@@ -13,7 +13,8 @@ const SHELL = [
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(SHELL))
+      .then((c) => Promise.all(SHELL.map((u) => fetch(new Request(u, { cache: 'reload' }))
+        .then((r) => (r && r.ok ? c.put(u, r) : null)).catch(() => null))))
       .then(() => self.skipWaiting())
   );
 });
@@ -47,7 +48,7 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     // network first: a new version is picked up as soon as it is online
     e.respondWith(
-      fetch(req)
+      fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }))
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put('./index.html', copy)).catch(() => {});
