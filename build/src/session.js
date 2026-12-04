@@ -68,15 +68,29 @@ function scopeName(){
 const SKEY='tas16_session';
 function syncAutoPlay(){ autoPlay = (SET.mode!=='manual'); }
 
+function basmalaText(){ return ((suraData(0).a[0])||'').replace(/[\uFEFF]/g,'').trim(); }
 function buildWords(){
   words=[];
   for(const p of parts){
     const s = suraData(p.sura);
-    for(let i=p.from;i<=p.to;i++){
+    const from=Math.max(1,p.from), to=Math.min(s.a.length,p.to);
+    // basmala opening a surah — never Al-Fatiha (it is ayah 1) and never At-Tawbah (none exists)
+    if(SET.bsmRec && from===1 && p.sura!==0 && p.sura!==8){
+      basmalaText().split(' ').filter(Boolean).forEach(w=>{ const n=norm(w); if(n) words.push({t:w,n,ay:0,sura:p.sura,bsm:true}); });
+    }
+    for(let i=from;i<=to;i++){
       const txt = s.a[i-1]; if(!txt) continue;
       txt.split(' ').filter(Boolean).forEach(w=>{ const n=norm(w); if(n) words.push({t:w,n,ay:i,sura:p.sura}); });
     }
   }
+}
+function buildFlags(){
+  const first=[],bsm=[];
+  words.forEach((w,i)=>{
+    bsm[i]=!!w.bsm;
+    first[i]=(w.ay===0||w.ay===1)&&(i===0||words[i-1].sura!==w.sura);
+  });
+  return {first,bsm};
 }
 
 function load(){
@@ -84,7 +98,7 @@ function load(){
     parts=resolveParts();
   }
   buildWords();
-  st=mk(words.map(w=>w.n)); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[];
+  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[];
   firstTryOk=0; sessStart=0;
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
   setMsg(''); $('msg').classList.remove('pz');
@@ -101,7 +115,7 @@ function renderStrip(){
   const ays=[]; let last=null;
   words.forEach((w,i)=>{ const k=w.sura+':'+w.ay; if(k!==last){ays.push({k,i,sura:w.sura,ay:w.ay}); last=k;} });
   ays.forEach((a,idx)=>{
-    const d=document.createElement('div'); d.className='seg'; d.dataset.k=a.k; d.title=sname(a.sura)+' '+a.ay;
+    const d=document.createElement('div'); d.className='seg'; d.dataset.k=a.k; d.title=sname(a.sura)+(a.ay?' '+a.ay:' — البسملة');
     el.appendChild(d);
   });
 }
@@ -140,7 +154,6 @@ function updStats(){
     : (scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''));
 }
 
-const BASMALA=(Q[0].a[0]||'').replace(/[\uFEFF]/g,'').trim();
 function render(){
   let html='';
   const follow=(running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1;
@@ -152,27 +165,29 @@ function render(){
   // group words by ayah
   const groups=[];let cur=null;
   words.forEach((w,i)=>{if(!cur||cur.ay!==w.ay||cur.sura!==w.sura){cur={sura:w.sura,ay:w.ay,items:[]};groups.push(cur)}cur.items.push({w,i})});
+  const wordSpan=(w,i)=>{
+    let c='w';
+    if(i===showErr)c+=' bad';
+    else if(rev[i])c+=' ok';
+    else if(i>=st.pos&&i<tent)c+=' ok';
+    else if(testHidden||SET.hide){c+=' hid'}
+    if(i===follow)c+=' cur';
+    return '<span class="'+c+'">'+w.t+'</span> ';
+  };
   let prevSura=-1;
-  groups.forEach((g,gi)=>{
+  groups.forEach(g=>{
     const s1=g.sura+1;
-    const firstOfList=gi===0;
-    const surahStartsHere=pageMode?(!!newS[s1]&&g.ay===1):(g.ay===1&&g.sura!==prevSura&&(!firstOfList||selMode!=='sura'));
-    if(surahStartsHere){
-      html+='<div class="sbanner">﴿ '+sname(g.sura)+' ﴾</div>';
-      if(s1!==1&&s1!==9)html+='<div class="bsm">'+BASMALA+'</div>';
+    const bsmG=(g.ay===0);   /* basmala words are part of the session */
+    const surahStartsHere=(g.ay===1||bsmG)&&g.sura!==prevSura&&(!pageMode||!!newS[s1]);
+    if(surahStartsHere)html+='<div class="sbanner">﴿ '+sname(g.sura)+' ﴾</div>';
+    if(bsmG){
+      html+='<div class="bsmline">'+g.items.map(({w,i})=>wordSpan(w,i)).join('')+'</div>';
+      prevSura=g.sura;return;
     }
+    if(surahStartsHere&&s1!==1&&s1!==9)html+='<div class="bsm">'+basmalaText()+'</div>';
     const rk=rubSet[s1+':'+g.ay];
     if(rk)html+='<div class="rubmark"><span class="glyph">۞</span> ربع الحزب '+arD(rk)+' — الحزب '+arD(Math.ceil(rk/4))+'</div>';
-    let spans='';
-    g.items.forEach(({w,i})=>{
-      let c='w';
-      if(i===showErr)c+=' bad';
-      else if(rev[i])c+=' ok';
-      else if(i>=st.pos&&i<tent)c+=' ok';
-      else if(testHidden||SET.hide){c+=' hid'}
-      if(i===follow)c+=' cur';
-      spans+='<span class="'+c+'">'+w.t+'</span> ';
-    });
+    const spans=g.items.map(({w,i})=>wordSpan(w,i)).join('');
     const bd=(showErr>=0&&words[showErr]&&words[showErr].ay===g.ay&&words[showErr].sura===g.sura)?' baday':'';
     html+='<div class="ay"><div class="ayw">'+spans+'</div><span class="num'+bd+'" onclick="hearAyah('+g.sura+','+g.ay+')">'+arD(g.ay)+'</span></div>';
     prevSura=g.sura;
@@ -201,10 +216,11 @@ function mergeSegs(base,fresh){
 function ayStart(i){let k=i;while(k>0&&words[k-1].ay===words[i].ay&&words[k-1].sura===words[i].sura)k--;return k}
 
 /* ---------- error handling (self-correcting feedback) ---------- */
+function wHere(w){return (w&&w.ay===0)?'البسملة':'الآية '+(w?w.ay:'')}
 function errBox(w, said, kind){
   const eb=$('errbox');
   const correct='«'+w.t+'»';
-  eb.innerHTML = '<div>الصحيح <span class="right">'+correct+'</span> في الآية '+w.ay+
+  eb.innerHTML = '<div>الصحيح <span class="right">'+correct+'</span> في '+wHere(w)+
     (said? ' — أنت قلت <span class="said">«'+said+'»</span>' : ' — يبدو أنك تخطيتها أو نسيتها')+'</div>'+
     '<div class="fix">'+(autoPlay?'🔊 سيشتغل الآن صوت الشيخ من هذا الموضع — استمع ثم ردّد خلفه وأكمل من نفس الكلمة.'
       :'🔊 اضغط «من الكلمة» لتسمع الشيخ من هذا الموضع، ردّد خلفه، ثم أكمل من نفس الكلمة.')+'</div>';
@@ -224,14 +240,14 @@ function handleErr(r){
   render();
   if(!autoPlay){
     setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
-    setMsg('غلطت في الآية '+w.ay+' — اضغط «من الكلمة» لتسمع التصحيح');
+    setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح');
     resetSpeech();resumeMic(1000);return;
   }
   if(okT){
-    setMsg('توقفت عند كلمة «'+w.t+'» في الآية '+w.ay+'، استمع ثم تابع');
+    setMsg('توقفت عند كلمة «'+w.t+'» في '+wHere(w)+'، استمع ثم تابع');
     playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)},Math.max(0,tm[j0]-120));
   }else{
-    setMsg('غلطت في الآية '+w.ay+'، استمع للآية كاملة ثم تابع من كلمتك');
+    setMsg('غلطت في '+wHere(w)+'، استمع ثم تابع من كلمتك');
     playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)});
   }
 }
@@ -275,7 +291,7 @@ function hideStall(){const b=$('stallbar');if(b)b.style.display='none'}
 function showStall(){
   if(!running||busy||paused||!st||!words.length)return;
   const i=Math.min(st.pos,words.length-1),w=words[i];
-  $('stallWord').textContent=w?('«'+w.t+'» — آية '+arD(w.ay)):'';
+  $('stallWord').textContent=w?('«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'';
   $('stallListen').style.display=(!assistAllowed&&sessMode==='final')?'none':'';
   $('stallbar').style.display='flex';
   setMsg('لم تصلني الكلمة الحالية — أعدها بوضوح، أو استمع لها، أو تخطَّها');
@@ -324,6 +340,10 @@ function startRec(){
 /* ---------- audio ---------- */
 let aud=null,playGen=0;
 function audioURL(suraIdx, ay){
+  if(ay===0){ /* basmala: 001001 is the basmala recitation for every listed reciter */
+    const rid=SET.riwaya==='warsh'?SET.reciterWarsh:SET.reciterHafs;
+    return 'https://everyayah.com/data/'+rid+'/001001.mp3';
+  }
   if(SET.riwaya==='warsh'){
     const rid=SET.reciterWarsh;
     let fnum=ay;
@@ -382,7 +402,7 @@ function queueSave(){if(saveTimer)return;saveTimer=setTimeout(()=>{saveTimer=nul
 function curWord(){return words[Math.min(Math.max(st?st.pos:0,0),words.length-1)]||null}
 function pauseMsg(){
   const w=curWord();
-  return 'متوقف مؤقتًا عند '+(w?'كلمة «'+w.t+'» في الآية '+w.ay:'آخر كلمة')+' — اضغط «▶ متابعة» للاستمرار من نفس المكان';
+  return 'متوقف مؤقتًا عند '+(w?'كلمة «'+w.t+'» في '+wHere(w):'آخر كلمة')+' — اضغط «▶ متابعة» للاستمرار من نفس المكان';
 }
 function pauseSession(){
   if(!running)return;
@@ -399,7 +419,7 @@ function resumeSession(){
   stopAudio();syncWake();softResetSpeech();startRec();savedPos=st.pos;
   stallKick();
   const w=curWord();
-  setMsg((wasOffer?'كمّلنا من حيث وقفت — ':'')+'تابع من '+(w?'كلمة «'+w.t+'» في الآية '+w.ay:'آخر كلمة'));
+  setMsg((wasOffer?'كمّلنا من حيث وقفت — ':'')+'تابع من '+(w?'كلمة «'+w.t+'» في '+wHere(w):'آخر كلمة'));
   setUI();render();saveState();
 }
 function tryRestore(raw){
@@ -416,7 +436,7 @@ function tryRestore(raw){
   errCount=Array.isArray(o.errCount)?o.errCount:[];
   pendPlay=o.pend||null;lastStall=o.last||null;updLW();
   paused=true;running=false;busy=false;restoreOffer=true;
-  setMsg('كمّل من حيث وقفت: '+(curWord()?'كلمة «'+curWord().t+'» في الآية '+curWord().ay:'آخر كلمة'));
+  setMsg('كمّل من حيث وقفت: '+(curWord()?'كلمة «'+curWord().t+'» في '+wHere(curWord()):'آخر كلمة'));
   setUI();render();
   return true;
 }
@@ -424,7 +444,7 @@ function tryRestore(raw){
 /* ---------- finish: report, grading, history, auto-next ---------- */
 function repHTML(errs){
   if(!errs.length)return '<li>ما شاء الله، بدون أخطاء ✅</li>';
-  return errs.map(e=>'<li>آية '+e.ay+(parts.length>1?' — '+sname(e.sura):'')+': الصحيح «'+e.exp+'»'+(e.said?' وأنت قلت «'+e.said+'»':' (نسيان أو تخطٍّ)')+'</li>').join('');
+  return errs.map(e=>'<li>'+(e.ay===0?'البسملة':'آية '+e.ay)+(parts.length>1?' — '+sname(e.sura):'')+': الصحيح «'+e.exp+'»'+(e.said?' وأنت قلت «'+e.said+'»':' (نسيان أو تخطٍّ)')+'</li>').join('');
 }
 function gradeSession(){
   const total=words.length;

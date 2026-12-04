@@ -12,20 +12,30 @@ function best(c,e){let b=0;for(const x of c){const s=ssim(x,e);if(s>b)b=s}return
 function ok(c,e){return e!==undefined&&c&&best(c,e)>=thr(e)-1e-9}
 function okStr(c,e){return ok([c],e)}
 const LETTERS={'الم':['الف','لام','ميم'],'المص':['الف','لام','ميم','صاد'],'الر':['الف','لام','را'],'المر':['الف','لام','ميم','را'],'كهيعص':['كاف','ها','يا','عين','صاد'],'طه':['طا','ها'],'طسم':['طا','سين','ميم'],'طس':['طا','سين'],'يس':['يا','سين'],'حم':['حا','ميم'],'عسق':['عين','سين','قاف'],'ص':['صاد'],'ق':['قاف'],'ن':['نون']};
-function mk(exp){return {exp,pos:0,cur:0}}
-function clone(s){return {exp:s.exp,pos:s.pos,cur:s.cur}}
+const BSMSET=['بسم','الله','الرحمن','الرحيم'].map(x=>norm(x));
+function isBsm(c){return c.some(x=>BSMSET.indexOf(x)>=0||/^بسم/.test(x)||x==='الله'||/^الرحم/.test(x))}
+const ISTI=['اعوذ','بالله','من','الشيطان','الرجيم','السميع','العليم'].map(x=>norm(x));
+function isIsti(c){return c.some(x=>ISTI.indexOf(x)>=0)}
+function mk(exp,fl){return {exp,pos:0,cur:0,first:fl?fl.first:null,bsm:fl?fl.bsm:null,touched:false,lead:0}}
+function clone(s){return {exp:s.exp,pos:s.pos,cur:s.cur,first:s.first,bsm:s.bsm,touched:s.touched,lead:s.lead}}
 // toks: [{c:[cands],fin:bool}] ; returns events [{type:'ok',idx}|{type:'err',...}]
 function step(st,toks,force){
  const ev=[],e=st.exp,N=e.length;
- const reveal=(a,b)=>{for(let i=a;i<b;i++)ev.push({type:'ok',idx:i})};
+ const reveal=(a,b)=>{for(let i=a;i<b;i++)ev.push({type:'ok',idx:i});if(b>a)st.touched=true};
  while(st.cur<toks.length&&st.pos<N){
   const T=toks[st.cur],n1=toks[st.cur+1],n2=toks[st.cur+2],w=e[st.pos];
   if(LETTERS[w]){const L=LETTERS[w];let all=true;for(let k=0;k<L.length;k++){const t=toks[st.cur+k];if(!t||best(t.c,L[k])<0.6){all=false;break}}if(all){reveal(st.pos,st.pos+1);st.pos++;st.cur+=L.length;continue}}
   if(ok(T.c,w)){reveal(st.pos,st.pos+1);st.pos++;st.cur++;continue}
   if(n1&&ok(T.c.flatMap(a=>n1.c.map(b=>a+b)),w)){reveal(st.pos,st.pos+1);st.pos++;st.cur+=2;continue}
   if(n1&&n2&&w.length>=4&&ok(T.c.flatMap(a=>n1.c.flatMap(b=>n2.c.map(c=>a+b+c))),w)){reveal(st.pos,st.pos+1);st.pos++;st.cur+=3;continue}
-  if(st.pos+1<N&&ok(T.c,w+e[st.pos+1])){reveal(st.pos,st.pos+2);st.pos+=2;st.cur++;continue}
-  if(st.pos+2<N&&ok(T.c,w+e[st.pos+1]+e[st.pos+2])){reveal(st.pos,st.pos+3);st.pos+=3;st.cur++;continue}
+  if(st.pos+1<N&&best(T.c,w+e[st.pos+1])>=0.85){reveal(st.pos,st.pos+2);st.pos+=2;st.cur++;continue}
+  if(st.pos+2<N&&best(T.c,w+e[st.pos+1]+e[st.pos+2])>=0.85){reveal(st.pos,st.pos+3);st.pos+=3;st.cur++;continue}
+  // basmala is optional at a surah opening: never an error either way
+  if(st.first&&st.first[st.pos]&&!ok(T.c,w)&&isBsm(T.c)){st.cur++;continue}
+  if(st.bsm&&st.bsm[st.pos]&&!ok(T.c,w)){
+   let j=0;while(st.pos+j<N&&st.bsm[st.pos+j])j++;
+   if(j&&st.pos+j<N&&ok(T.c,e[st.pos+j])){st.pos+=j;continue}
+  }
   // repeats: stutter, running start, or going back a few words - never an error
  let rep=false;const KB=Math.min(20,st.pos,toks.length-st.cur);
  for(let k=KB;k>=2;k--){let m=true;for(let j=0;j<k;j++){const t=toks[st.cur+j];if(!t||!ok(t.c,e[st.pos-k+j])){m=false;break}}if(m){st.cur+=k;rep=true;break}}
@@ -40,6 +50,9 @@ function step(st,toks,force){
   }
  }
  if(rep)continue
+  // nothing recited yet: speech before the first word (isti'adha, "بسم الله", warm-up) is not a mistake
+  if(!st.touched&&st.lead<15){st.lead++;st.cur++;continue}
+  if(st.first&&st.first[st.pos]&&!ok(T.c,w)&&isIsti(T.c)){st.cur++;continue}
   if(T.c.every(x=>x.length<=1)){st.cur++;continue}
   const fin=T.fin||force;
   // recognizer garbled this token but next token fits the following word

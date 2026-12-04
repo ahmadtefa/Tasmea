@@ -104,6 +104,7 @@ function renderSettings(){
   $('setAutoNext').checked=!!SET.autoNext;
   $('setRepeatErr').checked=!!SET.repeatErr;
   $('setTaj').checked=!!SET.taj;
+  $('setBsm').checked=!!SET.bsmRec;
   applyTheme();applyFont();
   renderDlList();
   $('verLine').textContent='تسميع — نسخة '+APP_VER+' — يقارن الكلمات فقط ولا يتحقق من التجويد؛ راجع شيخًا لإتقان الأداء.';
@@ -112,6 +113,13 @@ $('setHide').onchange=e=>{SET.hide=e.target.checked;saveSet();render()};
 $('setAutoNext').onchange=e=>{SET.autoNext=e.target.checked;saveSet()};
 $('setRepeatErr').onchange=e=>{SET.repeatErr=e.target.checked;saveSet()};
 $('setTaj').onchange=e=>{SET.taj=e.target.checked;saveSet()};
+$('setBsm').onchange=e=>{
+  SET.bsmRec=e.target.checked;saveSet();
+  // the word list changes with the option, so the running/paused session is rebuilt from the top
+  if(running||paused){running=false;paused=false;busy=false;restoreOffer=false;resumeSeq++;killRec();stopAudio();stallStop();releaseWake();clearSaved()}
+  parts=[];load();setUI();
+  setMsg(SET.bsmRec?'ستسمّع البسملة في أول كل سورة — ابدأ الجلسة':'البسملة للعرض فقط — ابدأ الجلسة');
+};
 $('btnReset').onclick=()=>{
   if(!confirm('سيمحو هذا سجل الجلسات والدرجات وسجل الأخطاء نهائيًا. متابعة؟'))return;
   HISTORY=[];saveHistory();MISTAKES={};saveMistakes();STORE.del('session');
@@ -191,8 +199,9 @@ $('btnReview').onclick=()=>{
   const due=dueMistakes();
   if(!due.length)return;
   const byAy={};
-  due.forEach(([k,m])=>{const kk=m.sura+':'+m.ayah;byAy[kk]=m});
+  due.forEach(([k,m])=>{if(m.ayah<1)return;const kk=m.sura+':'+m.ayah;byAy[kk]=m});
   parts=Object.keys(byAy).map(k=>{const[s,a]=k.split(':').map(Number);return{sura:s-1,from:a,to:a}});
+  if(!parts.length){setMsg('المستحق للمراجعة كله في البسملة — سمّع سورة من أولها لمراجعتها');return}
   parts.sort((a,b)=>a.sura-b.sura||a.from-b.from);
   sessMode='review';testHidden=false;assistAllowed=true;
   document.querySelector('#tabs button[data-v="view-tasmee"]').click();

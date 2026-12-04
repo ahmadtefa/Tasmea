@@ -20,7 +20,7 @@ const RECITERS = {
 
 const DEFAULTS = {
   theme:'theme-c', riwaya:'hafs', reciterHafs:'Husary_64kbps', reciterWarsh:'warsh/warsh_ibrahim_aldosary_128kbps',
-  mode:'auto', hide:true, autoNext:true, repeatErr:false, taj:false, font:'m'
+  mode:'auto', hide:true, autoNext:true, repeatErr:false, taj:false, font:'m', bsmRec:true
 };
 let SET = Object.assign({}, DEFAULTS, STORE.get('settings', {}));
 function saveSet(){ STORE.set('settings', SET); }
