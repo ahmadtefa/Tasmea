@@ -348,6 +348,26 @@ function stallKick(){
 }
 function stallStop(){clearInterval(stallTimer);stallTimer=null;hideStall()}
 
+
+/* read a speech result list defensively: an Android shim may hand us a plain object, a single
+   result, or alternatives without .transcript — any of which used to yield zero tokens */
+function readResults(e){
+  const out=[];const RL=e&&e.results;if(!RL)return out;
+  let items=[];
+  if(typeof RL.length==='number'&&RL.length>0){for(let i=0;i<RL.length;i++)items.push(RL[i])}
+  else if(Array.isArray(RL))items=RL.slice();
+  else{const ks=Object.keys(RL).filter(k=>/^\d+$/.test(k)).sort((a,b)=>+a-+b);for(const k of ks)items.push(RL[k])}
+  if(!items.length&&(RL.transcript!==undefined||typeof RL==='string'))items=[RL];
+  for(const R of items){
+    if(R===undefined||R===null)continue;
+    const alts=[];const nalt=(typeof R.length==='number'&&R.length>0)?R.length:1;
+    for(let k=0;k<nalt;k++){const alt=R[k]||R;const tx=(alt&&alt.transcript!==undefined)?alt.transcript:alt;
+      if(typeof tx!=='string'||!tx)continue;
+      const t=tx.split(/\s+/).map(norm).filter(Boolean);if(t.length)alts.push(t)}
+    if(alts.length)out.push({alts,fin:!!(R.isFinal!==undefined?R.isFinal:R.final)});
+  }
+  return out;
+}
 /* ---------- recognition lifecycle (from v15) ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recSeq=0, recErrN=0, resumeSeq=0;
@@ -357,7 +377,7 @@ function startRec(){
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;lastAct=Date.now();
    try{
-    const fresh=[];for(let i=0;i<e.results.length;i++){const R=e.results[i];const alts=[];for(let k=0;k<R.length;k++)alts.push(R[k].transcript.split(/\s+/).map(norm).filter(Boolean));fresh.push({alts,fin:R.isFinal})}
+    const fresh=readResults(e);
     diagN=fresh.length;diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
     segs=mergeSegs(r._base,fresh);
     onWords();

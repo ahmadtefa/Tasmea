@@ -53,7 +53,7 @@ function step(st,toks,force){
  }
  if(rep)continue
   // nothing recited yet: speech before the first word (isti'adha, "بسم الله", warm-up) is not a mistake
-  if(!st.touched&&st.lead<15){st.lead++;st.cur++;continue}
+  if(!st.touched&&st.pos===0&&st.lead<8){st.lead++;st.cur++;continue}
   if(st.first&&st.first[st.pos]&&!ok(T.c,w)&&isIsti(T.c)){st.cur++;continue}
   if(T.c.every(x=>x.length<=1)){st.cur++;continue}
   const fin=T.fin||force;
