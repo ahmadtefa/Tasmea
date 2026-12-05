@@ -227,3 +227,10 @@ body.theme-b #stallbar b{color:#e3c766}
 #stallbar .sb-btns{display:flex;gap:6px;flex-wrap:wrap}
 #stallbar button{flex:1;min-width:110px;min-height:calc(46px*var(--ts,1));border:0;border-radius:10px;font-size:calc(14px*var(--fs,1));font-weight:700;background:var(--sec-bg);color:var(--sec-fg)}
 #stallbar #stallListen{background:var(--primary);color:#fff}
+
+/* ---------- diagnostics panel (opt-in) ---------- */
+#diag{position:fixed;left:8px;right:8px;bottom:calc(196px*var(--ts,1));z-index:70;background:#0a3026;color:#eaf7f1;border:1px solid #1d5a4a;border-radius:12px;padding:10px 12px;font-size:calc(13px*var(--fs,1));line-height:1.6;box-shadow:0 6px 20px #0007;max-height:46vh;overflow:auto;direction:rtl}
+#diag .dg-h{font-weight:700;margin-bottom:6px;color:#bfe9d8}
+#diag .dg-r{margin:2px 0;word-break:break-word}
+#diag .dg-r b{color:#9fd8c4;font-weight:600}
+#diag #dgErr{color:#ffc9c9}

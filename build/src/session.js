@@ -109,6 +109,21 @@ function load(){
 
 function setMsg(t){ $('msg').textContent=t; }
 
+/* ---------- diagnostics (opt-in from settings) ---------- */
+let diagRaw='',diagN=0,diagErr='';
+function diagShow(){const el=$('diag');if(!el)return;el.style.display=SET.diag?'block':'none';diagUpd()}
+function diagUpd(){
+ if(!SET.diag)return;const el=$('diag');if(!el||el.style.display==='none')return;
+ const w=(st&&words.length)?words[Math.min(st.pos,words.length-1)]:null;
+ $('dgState').textContent=running?(busy?'مشغول بالصوت':'يسمع'):(paused?'متوقف مؤقتًا':'غير مشغّل');
+ $('dgRaw').textContent=diagRaw||'—';
+ $('dgN').textContent=String(diagN);
+ $('dgExp').textContent=w?('«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'—';
+ $('dgPtr').textContent=st?String(st.cur):'0';
+ $('dgTot').textContent=String(words.length);
+ $('dgErr').textContent=diagErr||'لا يوجد';
+}
+
 /* ---------- rendering ---------- */
 function renderStrip(){
   const el=$('strip'); el.innerHTML='';
@@ -280,6 +295,7 @@ function onWords(){
   if(tent>lastTent){lastTent=tent;lastProg=Date.now();stallRestarts=0;hideStall()}
   render();
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
+  if(SET.diag)diagUpd();
   if(st.pos>=words.length){finish();return}
   if(er||(sim2.cur<all.length&&hasInterim)){const er0=er||{after:0};const go=()=>{if(busy||!running)return;const s3=clone(st);const ev3=step(s3,flat(),true);const e3=ev3.find(x=>x.type==='err');if(e3){handleErr(e3)}};
    if(er0.after>=3&&er)go();else errTimer=setTimeout(go,2500)}
@@ -318,9 +334,10 @@ function stallKick(){
     if(!running||busy||paused){lastAct=Date.now();lastProg=Date.now();return}
     if(!st||st.pos>=words.length)return;
     const now=Date.now(), quiet=now-lastAct;
-    if(quiet>SIL_MS){          /* nothing arriving at all: a listening problem, restart once */
-      if(stallRestarts<1){stallRestarts++;lastAct=now;lastProg=now;lastTent=st.pos;try{killRec()}catch(_){}softResetSpeech();try{startRec()}catch(_){}}
-      else if(quiet>QUIET_MS)showStall('silent');
+    if(quiet>SIL_MS){          /* nothing arriving at all: a listening problem — re-arm the mic on every silent episode, and only blame the mic after two failed restarts */
+      stallRestarts++;lastAct=now;lastProg=now;lastTent=st.pos;
+      try{killRec()}catch(_){}softResetSpeech();try{startRec()}catch(_){}
+      if(stallRestarts>=3&&quiet>QUIET_MS)showStall('silent');
       return;
     }
     /* speech is arriving but no word has matched for a while: a matching problem, never blame the mic */
@@ -337,10 +354,16 @@ function startRec(){
   killRec();const my=recSeq;const r=new SR();rec=r;r._base=segsBase;segsBase=null;
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;lastAct=Date.now();
-   const fresh=[];for(let i=0;i<e.results.length;i++){const R=e.results[i];const alts=[];for(let k=0;k<R.length;k++)alts.push(R[k].transcript.split(/\s+/).map(norm).filter(Boolean));fresh.push({alts,fin:R.isFinal})}
-   segs=mergeSegs(r._base,fresh);
-   onWords()};
-  r.onend=()=>{if(my!==recSeq||rec!==r)return;if(r._dead)return;if(running&&!busy){softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){}}};
+   try{
+    const fresh=[];for(let i=0;i<e.results.length;i++){const R=e.results[i];const alts=[];for(let k=0;k<R.length;k++)alts.push(R[k].transcript.split(/\s+/).map(norm).filter(Boolean));fresh.push({alts,fin:R.isFinal})}
+    diagN=fresh.length;diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
+    segs=mergeSegs(r._base,fresh);
+    onWords();
+   }catch(err){ /* a throw in the word path must never silence the session */
+    diagErr=(err&&err.message?err.message:String(err));
+    try{setMsg('خطأ داخلي — افتح لوحة التشخيص من الإعدادات');diagUpd()}catch(_){}
+   }};
+  r.onend=()=>{if(my!==recSeq||rec!==r)return;if(r._dead)return;if(running&&!busy){softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){if(rec===r)rec=null;setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}}};
   r.onerror=e=>{
    if(e.error==='not-allowed'||e.error==='service-not-allowed'){running=false;releaseWake();setUI();alert('اسمح للميكروفون من إعدادات المتصفح');return}
    if(e.error==='audio-capture'){r._dead=true;pauseSession();return}
@@ -349,7 +372,11 @@ function startRec(){
    recErrN++;const d=Math.min(20000,700*Math.pow(2,Math.min(recErrN,5)));
    setTimeout(()=>{if(running&&!busy&&rec===r){softResetSpeech();startRec()}},d);
   };
-  try{r.start()}catch(_){}
+  try{r.start()}
+  catch(_){ /* a refused start must not leave a dead recognizer armed: clear it so the watchdog re-arms the mic */
+   if(rec===r){rec=null;segsBase=r._base||segsBase;
+    setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}
+  }
 }
 
 /* ---------- audio ---------- */
@@ -391,9 +418,18 @@ function playAyahs(suraIdx,f,t,done){
    const p=a.play();if(p&&p.catch)p.catch(()=>{if(aud===a&&a.onerror)a.onerror()});
   };stepFn();
 }
+let busyTok=0;
 function listenThenResume(playFn){
   const wasRunning=running;if(running){busy=true;killRec()}
-  playFn(()=>{if(wasRunning&&running){resetSpeech();resumeMic(700)}});
+  const tok=++busyTok;
+  /* if the audio never reports ended/error (stalled network on mobile data) the session must not stay deaf */
+  const guard=setTimeout(()=>{
+    if(tok!==busyTok||!busy)return;
+    try{stopAudio()}catch(_){}
+    busy=false;
+    if(wasRunning&&running){resetSpeech();resumeMic(700)}
+  },25000);
+  playFn(()=>{if(tok!==busyTok)return;clearTimeout(guard);if(wasRunning&&running){resetSpeech();resumeMic(700)}});
 }
 window.hearAyah=(suraIdx,ay)=>{ if(!assistAllowed&&sessMode==='final')return; listenThenResume(done=>playOneAyah(suraIdx,ay,done)); };
 
@@ -606,8 +642,14 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('pagehide',()=>{if(running)pauseSession();else if(paused)saveState()});
 window.addEventListener('pageshow',e=>{if(!e.persisted)return;if(running)pauseSession()});
 document.addEventListener('freeze',()=>{if(running)pauseSession();else if(paused)saveState()});
+let busyAt=0;
 setInterval(()=>{
   if(!running)return;
   if(needWake()&&wakeState==='none'&&document.visibilityState==='visible')acquireWake();
-  if(!busy&&!rec)startRec();
-},8000);
+  /* the session says it is listening: make sure a recognizer really is armed */
+  if(!busy&&!rec){lastAct=Date.now();try{startRec()}catch(_){}return}
+  if(SET.diag)diagUpd();
+  /* and make sure a stuck busy state (audio that never ended, a cancelled mic resume) cannot silence the session */
+  if(busy&&!aud){if(!busyAt)busyAt=Date.now();else if(Date.now()-busyAt>12000){busyAt=0;busy=false;lastAct=Date.now();lastProg=Date.now();try{startRec()}catch(_){}}}
+  else busyAt=0;
+},5000);

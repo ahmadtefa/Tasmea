@@ -24,7 +24,9 @@ function step(st,toks,force){
  const reveal=(a,b)=>{for(let i=a;i<b;i++)ev.push({type:'ok',idx:i});if(b>a)st.touched=true};
  while(st.cur<toks.length&&st.pos<N){
   const T=toks[st.cur],n1=toks[st.cur+1],n2=toks[st.cur+2],w=e[st.pos];
-  if(LETTERS[w]){const L=LETTERS[w];let all=true;for(let k=0;k<L.length;k++){const t=toks[st.cur+k];if(!t||best(t.c,L[k])<0.6){all=false;break}}if(all){reveal(st.pos,st.pos+1);st.pos++;st.cur+=L.length;continue}}
+  if(LETTERS[w]){const L=LETTERS[w];let all=true;for(let k=0;k<L.length;k++){const t=toks[st.cur+k];if(!t||best(t.c,L[k])<0.6){all=false;break}}if(all){reveal(st.pos,st.pos+1);st.pos++;st.cur+=L.length;continue}
+   /* the recognizer may still be spelling the muqatta'at out one letter at a time (ألف … لام … را): a single letter name must never consume the whole word, or the rest of the letters arrive as errors */
+   const t0=toks[st.cur];if(t0&&best(t0.c,w)<0.92&&L.some(n=>best(t0.c,n)>=0.6))break}
   if(ok(T.c,w)){reveal(st.pos,st.pos+1);st.pos++;st.cur++;continue}
   if(n1&&ok(T.c.flatMap(a=>n1.c.map(b=>a+b)),w)){reveal(st.pos,st.pos+1);st.pos++;st.cur+=2;continue}
   if(n1&&n2&&w.length>=4&&ok(T.c.flatMap(a=>n1.c.flatMap(b=>n2.c.map(c=>a+b+c))),w)){reveal(st.pos,st.pos+1);st.pos++;st.cur+=3;continue}

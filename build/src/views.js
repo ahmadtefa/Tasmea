@@ -104,6 +104,7 @@ function renderSettings(){
   $('setAutoNext').checked=!!SET.autoNext;
   $('setRepeatErr').checked=!!SET.repeatErr;
   $('setTaj').checked=!!SET.taj;
+  const dg=$('setDiag');if(dg)dg.checked=!!SET.diag;
   $('setBsm').checked=!!SET.bsmRec;
   applyTheme();applyFont();
   renderDlList();
@@ -113,6 +114,7 @@ $('setHide').onchange=e=>{SET.hide=e.target.checked;saveSet();render()};
 $('setAutoNext').onchange=e=>{SET.autoNext=e.target.checked;saveSet()};
 $('setRepeatErr').onchange=e=>{SET.repeatErr=e.target.checked;saveSet()};
 $('setTaj').onchange=e=>{SET.taj=e.target.checked;saveSet()};
+const setDiagEl=$('setDiag');if(setDiagEl)setDiagEl.onchange=e=>{SET.diag=e.target.checked;saveSet();diagShow()};
 $('setBsm').onchange=e=>{
   SET.bsmRec=e.target.checked;saveSet();
   // the word list changes with the option, so the running/paused session is rebuilt from the top

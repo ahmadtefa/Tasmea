@@ -37,7 +37,15 @@
     <div id="msg"></div>
     <div id="qcard"><div id="text"></div><div id="heard"></div></div>
     <div id="errbox"></div>
-    <div id="stallbar">
+    <div id="diag" style="display:none">
+  <div class="dg-h">🔍 تشخيص <span id="dgState"></span></div>
+  <div class="dg-r"><b>آخر ما سُمع:</b> <span id="dgRaw">—</span></div>
+  <div class="dg-r"><b>كلمات في آخر نتيجة:</b> <span id="dgN">0</span></div>
+  <div class="dg-r"><b>الكلمة المتوقعة:</b> <span id="dgExp">—</span></div>
+  <div class="dg-r"><b>المؤشر:</b> <span id="dgPtr">0</span> / <span id="dgTot">0</span></div>
+  <div class="dg-r"><b>آخر خطأ:</b> <span id="dgErr">لا يوجد</span></div>
+</div>
+<div id="stallbar">
       <div class="sb-txt"><span id="stallWhy">توقّفنا عند</span> <b id="stallWord"></b> — <span id="stallHint">تابع القراءة، أو:</span></div>
       <div class="sb-btns">
         <button id="stallListen">🔊 استمع لهذه الكلمة</button>
@@ -160,6 +168,9 @@
       </div>
       <div class="setrow"><span class="lab">إعادة الآية التي أخطأت فيها<span class="hint">بعد التصحيح يطلب إعادة الآية قبل المتابعة</span></span>
         <label class="switch"><input type="checkbox" id="setRepeatErr"><span class="sl"></span></label>
+      </div>
+      <div class="setrow"><span class="lab">لوحة التشخيص<span class="hint">للمساعدة فقط: تعرض ما يسمعه البرنامج والكلمة التي ينتظرها — اتركها مغلقة في الاستخدام العادي</span></span>
+        <label class="switch"><input type="checkbox" id="setDiag"><span class="sl"></span></label>
       </div>
       <div class="setrow"><span class="lab">ملاحظات التجويد <span class="exp-badge">تجريبي</span><span class="hint">يقيس توقيت القراءة فقط ولا يحكم على التجويد — راجع شيخًا</span></span>
         <label class="switch"><input type="checkbox" id="setTaj"><span class="sl"></span></label>
