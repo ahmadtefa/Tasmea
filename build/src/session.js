@@ -122,6 +122,8 @@ function diagUpd(){
  $('dgPtr').textContent=st?String(st.cur):'0';
  $('dgTot').textContent=String(words.length);
  $('dgErr').textContent=diagErr||'لا يوجد';
+ const dmi=$('dgMic');if(dmi)dmi.textContent=micNote||'—';
+ const dem=$('dgEmpty');if(dem)dem.textContent=String(recEmptyN);
  const ds=$('dgStale');if(ds)ds.textContent=String(diagStale);
  const dm=$('dgMiss');if(dm)dm.textContent=diagMiss||'لا يوجد';
 }
@@ -421,11 +423,13 @@ function readResults(e){
 /* ---------- recognition lifecycle (from v15) ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recSeq=0, recErrN=0, resumeSeq=0;
+let micNote='—',recEmptyN=0,recStarts=0;
 function killRec(){recSeq++;if(rec){const o=rec;rec=null;try{o.onend=null;o.onresult=null;o.onerror=null;o.abort()}catch(_){}}}
 function startRec(){
   killRec();const my=recSeq;const r=new SR();rec=r;r._base=segsBase;segsBase=null;
+  recStarts++;let gotResult=false;micNote='يستمع — محاولة '+recStarts;
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
-  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;lastAct=Date.now();
+  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;lastAct=Date.now();
    try{
     const fresh=readResults(e);
     diagN=fresh.reduce((n,r)=>n+((r.alts[0]||[]).length),0);diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
@@ -435,8 +439,22 @@ function startRec(){
     diagErr=(err&&err.message?err.message:String(err));
     try{setMsg('خطأ داخلي — افتح لوحة التشخيص من الإعدادات');diagUpd()}catch(_){}
    }};
-  r.onend=()=>{if(my!==recSeq||rec!==r)return;if(r._dead)return;if(running&&!busy){softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){if(rec===r)rec=null;setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}}};
+  r.onend=()=>{if(my!==recSeq||rec!==r)return;if(r._dead)return;
+   micNote='انتهى الاستماع'+(gotResult?' (بنتائج)':' (بلا نتائج)');try{if(SET.diag)diagUpd()}catch(_){}
+   if(!running||busy)return;
+   if(!gotResult){
+    /* the recognizer ended without hearing anything: restarting it instantly made the phone blip
+       over and over (he called it a continuous tone). Back off, then stop and say so. */
+    recEmptyN++;
+    if(recEmptyN>=6){micNote='توقف بعد '+recEmptyN+' محاولات بلا صوت';setMsg('لم أسمعك — تأكد من الميكروفون ثم اضغط «متابعة»');pauseSession();try{if(SET.diag)diagUpd()}catch(_){}return}
+    const d=Math.min(4000,400*Math.pow(2,recEmptyN-1));
+    micNote+=' — إعادة بعد '+Math.round(d/100)+' ث';
+    setTimeout(()=>{if(running&&!busy&&rec===r){softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){if(rec===r)rec=null;setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}}},d);
+    return;
+   }
+   recEmptyN=0;softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){if(rec===r)rec=null;setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}};
   r.onerror=e=>{
+   micNote='خطأ: '+((e&&e.error)||'؟');try{if(SET.diag)diagUpd()}catch(_){}
    if(e.error==='not-allowed'||e.error==='service-not-allowed'){running=false;releaseWake();setUI();alert('اسمح للميكروفون من إعدادات المتصفح');return}
    if(e.error==='audio-capture'){r._dead=true;pauseSession();return}
    r._dead=true;

@@ -62,7 +62,11 @@ function step(st,toks,force){
  }
  if(rep)continue
   // nothing recited yet: speech before the first word (isti'adha, "بسم الله", warm-up) is not a mistake
-  if(!st.touched&&st.pos===0&&st.lead<8){st.lead++;st.cur++;continue}
+  if(!st.touched&&st.pos===0&&st.lead<8){
+   /* give the forward anchor three tokens to work with before swallowing the opening: he may have
+      started in the middle of the ayah, and eating his first words one by one left the pointer at word 1 */
+   if(toks.length-st.cur<3)return ev;
+   st.lead++;st.cur++;continue}
   /* the isti'adha plus the basmala is nine words: a warm-up longer than that first cap must never
      turn into a mistake at the first real word (that fired the correction clip on every word after) */
   if(!st.touched&&st.pos===0&&st.lead<24&&(isIsti(T.c)||(st.lead>0&&isBsm(T.c)))){st.lead++;st.cur++;continue}

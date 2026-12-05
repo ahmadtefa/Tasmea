@@ -109,7 +109,7 @@ function renderSettings(){
   $('setBsm').checked=!!SET.bsmRec;
   applyTheme();applyFont();
   renderDlList();
-  $('verLine').textContent='تسميع — نسخة '+APP_VER+' — يقارن الكلمات فقط ولا يتحقق من التجويد؛ راجع شيخًا لإتقان الأداء.';
+  $('verLine').textContent='تسميع — نسخة '+APP_VER+' · '+APP_CACHE+' — يقارن الكلمات فقط ولا يتحقق من التجويد؛ راجع شيخًا لإتقان الأداء.';
 }
 $('setHide').onchange=e=>{SET.hide=e.target.checked;saveSet();render()};
 $('setAutoNext').onchange=e=>{SET.autoNext=e.target.checked;saveSet()};
