@@ -40,9 +40,18 @@ jobs:
           dart run flutter_launcher_icons
           dart run flutter_native_splash:create
 
-      - name: Build release APK
+      - name: Build release APK and AAB
         working-directory: android_app
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: |
+          flutter build apk --release --build-number=${{ github.run_number }}
+          flutter build appbundle --release --build-number=${{ github.run_number }}
+          echo "--- identity ---"
+          {
+            echo "package_id=$(grep -hoP 'applicationId\s*=?\s*"?\K[^"\s]+' android/app/build.gradle* | head -1)"
+            echo "version_name=$(grep -hoP '^version:\s*\K[^+]+' pubspec.yaml | head -1)"
+            echo "version_code=${{ github.run_number }}"
+          } > "$GITHUB_WORKSPACE/identity.txt"
+          cat "$GITHUB_WORKSPACE/identity.txt"
 
       - name: Sign with the project key
         env:
@@ -55,12 +64,19 @@ jobs:
             --ks-pass env:KS_PASS --key-pass env:KS_PASS \
             --out tasmee.apk android_app/build/app/outputs/flutter-apk/app-release.apk
           $APKSIGNER verify --print-certs tasmee.apk | head -3
-          ls -la tasmee.apk
+          # the bundle for Google Play is signed with the same upload key (jarsigner: apksigner does not sign AABs)
+          jarsigner -keystore "$RUNNER_TEMP/tasmee.jks" -storepass "$KS_PASS" -keypass "$KS_PASS" \
+            -signedjar tasmee.aab android_app/build/app/outputs/bundle/release/app-release.aab tasmee
+          jarsigner -verify tasmee.aab | head -2
+          ls -la tasmee.apk tasmee.aab
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: tasmee.apk
+          path: |
+            tasmee.apk
+            tasmee.aab
+            identity.txt
 
   windows:
     runs-on: ubuntu-latest
@@ -93,7 +109,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" dist/apk/tasmee.apk dist/setup/tasmee-setup.exe \
+          IDENT=$(cat dist/apk/identity.txt | tr '\n' ' ')
+          gh release create "$TAG" dist/apk/tasmee.apk dist/apk/tasmee.aab dist/setup/tasmee-setup.exe \
             --title "تسميع - نسخة ${{ github.run_number }}" \
-            --notes "ويندوز (الأفضل): افتح الرابط https://khaledabdelsame84-create.github.io/Tasmea/ في Edge أو Chrome ثم ثبّته من شريط العنوان، وهو بيتحدث تلقائيا. ملف tasmee-setup.exe متاح كبديل: غير موقّع بشهادة، فممكن يظهر ويندوز تنبيه SmartScreen أو Smart App Control، ولو ما تحبش تكمل استخدم طريقة المتصفح. أندرويد: حمّل tasmee.apk وثبّته (ممكن يطلب السماح بالتثبيت من مصادر غير معروفة). التحديثات اللي على الموقع بتظهر في البرنامج تلقائيا." \
+            --notes "$IDENT
+ويندوز (الأفضل): افتح الرابط https://khaledabdelsame84-create.github.io/Tasmea/ في Edge أو Chrome ثم ثبّته من شريط العنوان، وهو بيتحدث تلقائيا. ملف tasmee-setup.exe متاح كبديل: غير موقّع بشهادة، فممكن يظهر ويندوز تنبيه SmartScreen أو Smart App Control، ولو ما تحبش تكمل استخدم طريقة المتصفح. أندرويد: حمّل tasmee.apk وثبّته (ممكن يطلب السماح بالتثبيت من مصادر غير معروفة). التحديثات اللي على الموقع بتظهر في البرنامج تلقائيا." \
             --latest
