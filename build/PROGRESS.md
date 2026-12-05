@@ -173,3 +173,8 @@ Both were spotted while building the store screenshots, and both are user-visibl
 - The session log formatted dates with the ar-EG locale, so the day came out as Arabic-Indic ٥, which renders as a circle and reads as «0 ديسمبر» next to the Latin digits the rest of the app uses. The log now uses ar-EG-u-nu-latn for date and time, and arNum returns Latin digits, so a row reads «5 ديسمبر 03:50 م».
 - buildSuggestions read the per-word mistake store unfiltered, so a word reviewed back to count 0 still won the "most mistaken surah" sort and produced «أكثر سورة أخطأت فيها هي سورة الفاتحة (0 خطأ)». It now ignores zero-count entries and never names a surah with no mistakes.
 - Verified: jsdom Fatiha suite on the rebuilt file, 29/29 across the perfect, plain, merged, dropped, dagger and revised variants with no console errors.
+
+## Pending: next Android build (decided Dec 5, 16:18)
+The rebuild is on hold until Main asks for it; Khaled is still testing and more changes are likely first.
+- When it is requested: run the workflow so it produces build-12, and make sure the bundled offline copy (`android_app/assets/index.html`, copied from the built `index.html` at CI time) is the current site, not older than the live page. Build-11's copy predates v17.2 and v17.3.
+- Report the versionName and versionCode chosen with the build. The shell loads the live Pages site at launch, so web-only fixes reach an installed app without a rebuild; only the offline fallback lags.
