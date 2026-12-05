@@ -408,7 +408,11 @@ $('btnListenWord').onclick=()=>{
   const tm=hasTimings()?timingsFor(sw,ay):null;
   const sm=(okT&&tm&&tm[j0]!==undefined)?Math.max(0,tm[j0]-120):0;
   setMsg('استمع…');
-  playOneAyah(sw,ay,()=>{showErr=-1;setPend(null);$('errbox').style.display='none';render();setMsg(paused?pauseMsg():(okT?'تابع من كلمة «'+(words[st.pos]?words[st.pos].t:'')+'»':'أعد الآية من أولها'));if(!paused){resetSpeech();resumeMic(700)}},sm);
+  playOneAyah(sw,ay,(ok)=>{
+    if(ok){showErr=-1;setPend(null);$('errbox').style.display='none';render();setMsg(paused?pauseMsg():(okT?'تابع من كلمة «'+(words[st.pos]?words[st.pos].t:'')+'»':'أعد الآية من أولها'))}
+    else{const fx=$('errbox').querySelector('.fix');if(fx)fx.innerHTML='🔊 الصوت غير متاح الآن — تحقق من الإنترنت أو نزّل السورة من الإعدادات، ثم اضغط «من الكلمة» مرة أخرى.';setMsg('تعذر تشغيل الصوت — الصحيح «'+((words[st.pos]||{}).t||'')+'»')}
+    if(!paused){resetSpeech();resumeMic(700)}
+  },sm);
 };
 $('stopaud').onclick=()=>{
   const wasErr=showErr>=0;stopAudio();setPend(null);

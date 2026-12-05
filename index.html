@@ -848,6 +848,8 @@ function updStats(){
 }
 
 function render(){
+  /* the written correction stays only while it is still the word he is on */
+  if(showErr>=0&&st&&st.pos>showErr){showErr=-1;const _eb=$('errbox');if(_eb)_eb.style.display='none'}
   let html='';
   const follow=(running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1;
   const pageMode=(selMode==='page'&&SET.riwaya==='hafs');
@@ -919,6 +921,7 @@ function errBox(w, said, kind){
       :'🔊 اضغط «من الكلمة» لتسمع الشيخ من هذا الموضع، ردّد خلفه، ثم أكمل من نفس الكلمة.')+'</div>';
   eb.style.display='block';
 }
+let errAudioTok=0;
 function handleErr(r){
   busy=true;killRec();stopAudio();
   const i=r.idx,w=words[i];showErr=i;diagMiss='«'+w.t+'» ← «'+(r.said||(r.kind||'؟'))+'»';try{if(SET.diag)diagUpd()}catch(_){}
@@ -937,12 +940,38 @@ function handleErr(r){
     setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح');
     resetSpeech();resumeMic(1000);return;
   }
+  /* the written correction must never depend on the shaikh clip playing: if the audio is
+     missing, blocked or fails, the box stays and «من الكلمة» is offered instead of vanishing */
+  const myTok=++errAudioTok;
+  let guard=0;
+  const afterAudio=(ok)=>{
+    if(myTok!==errAudioTok)return;
+    errAudioTok++;
+    if(guard)clearTimeout(guard);
+    if(ok){
+      showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');
+    }else{
+      const fx=$('errbox').querySelector('.fix');
+      if(fx)fx.innerHTML='🔊 الصوت غير متاح الآن — اضغط «من الكلمة» للمحاولة مرة أخرى، ثم أكمل من نفس الكلمة.';
+      setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
+      setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح');
+    }
+    resetSpeech();resumeMic(700);
+  };
+  /* a clip that never starts must not leave the session deaf or the box half-promising audio */
+  const checkAudio=(tok)=>{
+    if(tok!==errAudioTok)return;
+    if(aud&&!aud.paused){guard=setTimeout(()=>checkAudio(tok),5000);return}
+    try{stopAudio()}catch(_){}
+    afterAudio(false);
+  };
+  guard=setTimeout(()=>checkAudio(myTok),6000);
   if(okT){
     setMsg('توقفت عند كلمة «'+w.t+'» في '+wHere(w)+'، استمع ثم تابع');
-    playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)},Math.max(0,tm[j0]-120));
+    playOneAyah(w.sura,w.ay,afterAudio,Math.max(0,tm[j0]-120));
   }else{
     setMsg('غلطت في '+wHere(w)+'، استمع ثم تابع من كلمتك');
-    playOneAyah(w.sura,w.ay,()=>{showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)});
+    playOneAyah(w.sura,w.ay,afterAudio);
   }
 }
 function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)return;busy=false;if(running)startRec()},ms)}
@@ -1104,10 +1133,10 @@ function stopAudio(){playGen++;resumeSeq++;if(aud){const a=aud;aud=null;a.onende
 function showStopAud(){$('stopaud').style.display='block';syncWake()}
 function playOneAyah(suraIdx,ay,done,startMs){
   const url=audioURL(suraIdx,ay);
-  if(!url){setMsg('لا يتوفر ملف صوتي لهذه الآية بهذه الرواية/القارئ');done&&done();return}
+  if(!url){setMsg('لا يتوفر ملف صوتي لهذه الآية بهذه الرواية/القارئ');done&&done(false);return}
   stopAudio();const g=playGen;const st0=startMs>0?startMs/1000:0;const a=new Audio(url+(st0?'#t='+st0.toFixed(2):''));aud=a;showStopAud();
   if(st0){a.preload='auto';a.addEventListener('loadedmetadata',()=>{if(a.currentTime<st0-0.3)try{a.currentTime=st0}catch(_){}})}
-  const fin=ok=>{if(g!==playGen)return;aud=null;$('stopaud').style.display='none';syncWake();if(!ok)setMsg('تعذر تشغيل الصوت (تأكد من الإنترنت أو نزّل السورة من الإعدادات)');done&&done()};
+  const fin=ok=>{if(g!==playGen)return;if(a.__fin)return;a.__fin=true;aud=null;$('stopaud').style.display='none';syncWake();if(!ok)setMsg('تعذر تشغيل الصوت (تأكد من الإنترنت أو نزّل السورة من الإعدادات)');done&&done(ok)};
   a.onended=()=>fin(true);a.onerror=()=>fin(false);
   const p=a.play();if(p&&p.catch)p.catch(()=>{if(aud===a)fin(false)});
 }
@@ -1217,6 +1246,7 @@ function finish(){
   const p=parts[0];
   stallStop();
   running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;killRec();stopAudio();setPend(null,true);syncWake();
+  showErr=-1;$('errbox').style.display='none';  /* the report lists the mistakes; the box must not linger under it */
   clearSaved();savedPos=-1;
   // persist report
   if(words.length){
@@ -1769,7 +1799,11 @@ $('btnListenWord').onclick=()=>{
   const tm=hasTimings()?timingsFor(sw,ay):null;
   const sm=(okT&&tm&&tm[j0]!==undefined)?Math.max(0,tm[j0]-120):0;
   setMsg('استمع…');
-  playOneAyah(sw,ay,()=>{showErr=-1;setPend(null);$('errbox').style.display='none';render();setMsg(paused?pauseMsg():(okT?'تابع من كلمة «'+(words[st.pos]?words[st.pos].t:'')+'»':'أعد الآية من أولها'));if(!paused){resetSpeech();resumeMic(700)}},sm);
+  playOneAyah(sw,ay,(ok)=>{
+    if(ok){showErr=-1;setPend(null);$('errbox').style.display='none';render();setMsg(paused?pauseMsg():(okT?'تابع من كلمة «'+(words[st.pos]?words[st.pos].t:'')+'»':'أعد الآية من أولها'))}
+    else{const fx=$('errbox').querySelector('.fix');if(fx)fx.innerHTML='🔊 الصوت غير متاح الآن — تحقق من الإنترنت أو نزّل السورة من الإعدادات، ثم اضغط «من الكلمة» مرة أخرى.';setMsg('تعذر تشغيل الصوت — الصحيح «'+((words[st.pos]||{}).t||'')+'»')}
+    if(!paused){resetSpeech();resumeMic(700)}
+  },sm);
 };
 $('stopaud').onclick=()=>{
   const wasErr=showErr>=0;stopAudio();setPend(null);
