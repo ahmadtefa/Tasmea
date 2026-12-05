@@ -167,3 +167,9 @@ Recorded here in one block because the log fell behind the pushes; each item was
 - Six store screenshots at a true 1080x1920 (measured from each PNG header), default theme, no diagnostics overlay, no browser-only banner: live recitation, mistake («القويم» for «الْمُسْتَقِيمَ»), session report, progress with 14 recorded sessions, grades + session log, test mode with the text hidden.
 - Captured through a temporary harness page that stubs the speech engine; it was deleted from the published site after capture (commit 95cd818, /shots/ now 404) so nothing test-only stays public.
 - Facts sheet for the listing: `/downloads/tasmea-store-facts.md`. No 1024x500 feature graphic exists yet anywhere in the repo.
+
+## v17.3 / sw tasmee-v17-25 — the log date and the suggestion sentence (Dec 5)
+Both were spotted while building the store screenshots, and both are user-visible.
+- The session log formatted dates with the ar-EG locale, so the day came out as Arabic-Indic ٥, which renders as a circle and reads as «0 ديسمبر» next to the Latin digits the rest of the app uses. The log now uses ar-EG-u-nu-latn for date and time, and arNum returns Latin digits, so a row reads «5 ديسمبر 03:50 م».
+- buildSuggestions read the per-word mistake store unfiltered, so a word reviewed back to count 0 still won the "most mistaken surah" sort and produced «أكثر سورة أخطأت فيها هي سورة الفاتحة (0 خطأ)». It now ignores zero-count entries and never names a surah with no mistakes.
+- Verified: jsdom Fatiha suite on the rebuilt file, 29/29 across the perfect, plain, merged, dropped, dagger and revised variants with no console errors.
