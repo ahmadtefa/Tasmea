@@ -51,6 +51,15 @@ function step(st,toks,force){
    }
   }
  }
+ if(!rep){ /* forward anchor: his words belong further ahead (a recognizer restart dropped the opening, or he continued while the app was busy) - jump to where he actually is instead of sitting on an old word */
+  const lim=Math.min(N-3,st.pos+40);
+  for(let p=st.pos+1;p<=lim;p++){
+   let mm=true;
+   for(let j=0;j<3;j++){const t=toks[st.cur+j];const ew=e[p+j];
+    if(!t||!ew||ew.length<3||best(t.c,ew)<0.8){mm=false;break}}
+   if(mm){st.pos=p;st.touched=true;rep=true;break}
+  }
+ }
  if(rep)continue
   // nothing recited yet: speech before the first word (isti'adha, "بسم الله", warm-up) is not a mistake
   if(!st.touched&&st.pos===0&&st.lead<8){st.lead++;st.cur++;continue}

@@ -378,7 +378,7 @@ function startRec(){
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;lastAct=Date.now();
    try{
     const fresh=readResults(e);
-    diagN=fresh.length;diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
+    diagN=fresh.reduce((n,r)=>n+((r.alts[0]||[]).length),0);diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
     segs=mergeSegs(r._base,fresh);
     onWords();
    }catch(err){ /* a throw in the word path must never silence the session */
