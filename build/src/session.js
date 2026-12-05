@@ -428,6 +428,9 @@ function killRec(){recSeq++;if(rec){const o=rec;rec=null;try{o.onend=null;o.onre
 function startRec(){
   killRec();const my=recSeq;const r=new SR();rec=r;r._base=segsBase;segsBase=null;
   recStarts++;let gotResult=false;micNote='يستمع — محاولة '+recStarts;
+  /* the shim in the Android shell can start and then never answer: after 8s with no result at all,
+     say so instead of claiming «يسمعك الآن» forever */
+  setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';setMsg('لم يصل أي صوت من الميكروفون — تأكد من السماح للميكروفون');try{if(SET.diag)diagUpd()}catch(_){}}},8000);
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;lastAct=Date.now();
    try{
