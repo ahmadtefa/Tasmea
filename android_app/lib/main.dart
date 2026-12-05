@@ -121,7 +121,8 @@ class _TasmeePageState extends State<TasmeePage> {
         onResult: _onResult,
         localeId: _localeId,
         listenFor: const Duration(minutes: 5),
-        pauseFor: const Duration(seconds: 20),
+        /* a short endpointer: a final must land at a breath, not 20s after the ayah */
+        pauseFor: const Duration(milliseconds: 1200),
         listenOptions: SpeechListenOptions(
           partialResults: true,
           cancelOnError: false,

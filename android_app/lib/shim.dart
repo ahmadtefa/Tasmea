@@ -9,7 +9,10 @@ const String speechShimJs = r'''
   }
   var cur = null;
   function mkResult(alts, isFinal){
-    var r = alts.map(function(a){ return {transcript: a.t, confidence: a.c}; });
+    /* isFinal must sit on each result item as well as on the list: the page reads
+       item.isFinal, and a list-level flag alone made every result look interim,
+       so the pointer never committed and words only ever flashed as tentative */
+    var r = alts.map(function(a){ return {transcript: a.t, confidence: a.c, isFinal: isFinal}; });
     r.isFinal = isFinal;
     r.item = function(i){ return r[i]; };
     return r;
