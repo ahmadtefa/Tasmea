@@ -234,7 +234,7 @@ body.theme-b .sbanner{color:#e3c766;border-color:#c9a22788}
 body.theme-b .rubmark{color:#e3c766}
 body.theme-b .rubmark .glyph{color:#c9a227}
 
-#stallbar{background:var(--stat-bg);border:1.5px solid var(--gold);border-radius:12px;padding:8px 10px;margin:6px 0;font-size:calc(15px*var(--fs,1));line-height:1.8;display:none;flex-direction:column;gap:8px}
+#stallbar{position:fixed;left:0;right:0;bottom:calc(196px*var(--ts,1));z-index:60;max-width:740px;margin:0 auto;width:calc(100% - 20px);box-shadow:0 4px 16px #0005;background:var(--stat-bg);border:1.5px solid var(--gold);border-radius:12px;padding:8px 10px;font-size:calc(15px*var(--fs,1));line-height:1.8;display:none;flex-direction:column;gap:8px}
 #stallbar b{color:var(--green-500)}
 body.theme-b #stallbar b{color:#e3c766}
 #stallbar .sb-btns{display:flex;gap:6px;flex-wrap:wrap}
