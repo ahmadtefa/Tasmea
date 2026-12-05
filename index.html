@@ -689,7 +689,7 @@ function timingsFor(suraIdx, ay){ return (TM[suraIdx]||[])[ay-1]; }
 
 /* words: [{t(display), n(norm), ay, sura(0-based)}]; session over a list of (sura, from, to) parts */
 let parts=[], words=[], st=null, rec=null, running=false, busy=false, rev=[], errCount=[], segs=[], tent=0,
-    showErr=-1, errTimer=null, sdone=0, errWord=false;
+    showErr=-1, errTimer=null, sdone=0, errWord=false, lastErrIdx=-1;
 let paused=false, restoreOffer=false, saveTimer=null, savedPos=-1;
 let autoPlay = true;
 let sessMode='tasmee';       // tasmee | test | final | mut | review
@@ -777,7 +777,7 @@ function load(){
     parts=resolveParts();
   }
   buildWords();
-  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[];
+  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
   firstTryOk=0; sessStart=0;
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
   setMsg(''); $('msg').classList.remove('pz');
@@ -927,9 +927,15 @@ function errBox(w, said, kind){
 let errAudioTok=0;
 function handleErr(r){
   busy=true;killRec();stopAudio();
-  const i=r.idx,w=words[i];showErr=i;diagMiss='«'+w.t+'» ← «'+(r.said||(r.kind||'؟'))+'»';try{if(SET.diag)diagUpd()}catch(_){}
-  errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null});
-  logMistake(SET.riwaya, w.sura+1, w.ay, w.t, r.kind==='wrong'?r.said:null);
+  const i=r.idx,w=words[i];showErr=i;
+  /* the same word is still pending: never sound it twice, never count it twice */
+  const repeat=(i===lastErrIdx&&!rev[i]);
+  lastErrIdx=i;
+  diagMiss='«'+w.t+'» ← «'+(r.said||(r.kind||'؟'))+'»';try{if(SET.diag)diagUpd()}catch(_){}
+  if(!repeat){
+    errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null});
+    logMistake(SET.riwaya, w.sura+1, w.ay, w.t, r.kind==='wrong'?r.said:null);
+  }
   const k=ayStart(i),j0=i-k;
   const tm=hasTimings()?timingsFor(w.sura,w.ay):null;
   let cnt=0;while(k+cnt<words.length&&words[k+cnt].ay===w.ay&&words[k+cnt].sura===w.sura)cnt++;
@@ -942,6 +948,13 @@ function handleErr(r){
     setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
     setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح');
     resetSpeech();resumeMic(1000);return;
+  }
+  if(repeat){
+    /* he is still on the same word: keep the correction on screen and re-arm «من الكلمة»,
+       but stay silent until he actually says it or moves past it */
+    setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
+    setMsg('قل «'+w.t+'» — أو اضغط «من الكلمة» لتسمعها');
+    resetSpeech();resumeMic(900);return;
   }
   /* the written correction must never depend on the shaikh clip playing: if the audio is
      missing, blocked or fails, the box stays and «من الكلمة» is offered instead of vanishing */
@@ -984,6 +997,7 @@ function flat(){const out=[];segs.forEach(sg=>{const a0=sg.alts[0]||[];for(let j
 
 function onWords(){
   if(busy)return;clearTimeout(errTimer);errTimer=null;
+  if(lastErrIdx>=0&&(rev[lastErrIdx]||st.pos>lastErrIdx))lastErrIdx=-1;
   const all=flat();
   /* a late chunk that belongs to words already passed (the previous ayah) must never be applied to the current position */
   if(all.length&&st&&st.pos>2){
@@ -1014,7 +1028,7 @@ function onWords(){
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
   if(SET.diag)diagUpd();
   if(st.pos>=words.length){finish();return}
-  if(er||(sim2.cur<all.length&&hasInterim)){const er0=er||{after:0};const go=()=>{if(busy||!running)return;const s3=clone(st);const ev3=step(s3,flat(),true);const e3=ev3.find(x=>x.type==='err');if(e3){handleErr(e3)}};
+  if(er||(sim2.cur<all.length&&hasInterim)){const er0=er||{after:0};const go=()=>{if(busy||!running)return;const s3=clone(st);const ev3=step(s3,flat(),true);const e3=ev3.find(x=>x.type==='err');if(e3&&!(e3.idx===lastErrIdx&&!rev[e3.idx])){handleErr(e3)}};
    if(er0.after>=3&&er)go();else errTimer=setTimeout(go,2500)}
 }
 
