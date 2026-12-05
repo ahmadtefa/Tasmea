@@ -591,17 +591,21 @@ function repHTML(errs){
   if(!errs.length)return '<li>ما شاء الله، بدون أخطاء ✅</li>';
   return errs.map(e=>'<li>'+(e.ay===0?'البسملة':'آية '+e.ay)+(parts.length>1?' — '+sname(e.sura):'')+': الصحيح «'+e.exp+'»'+(e.said?' وأنت قلت «'+e.said+'»':' (نسيان أو تخطٍّ)')+'</li>').join('');
 }
-function gradeSession(){
-  const total=words.length;
+function gradeSession(done){
+  /* score what he actually recited: a session ended after nine words must never report
+     the whole hizb as recited (it used to score total=words.length and congratulate him) */
+  const reached=(done===undefined)?words.length:Math.max(0,Math.min(done,words.length));
+  const total=reached;
   const wrong=errCount.length;
   const score=Math.max(0,total-wrong);
-  const pct=total?Math.round(100*score/total):100;
+  const pct=total?Math.round(100*score/total):0;
   return {total, wrong, score, pct, grade: gradeOf(pct)};
 }
 function finish(){
   const completedAll=st&&words.length>0&&st.pos>=words.length;
   const errs=errCount.slice();
-  const g=gradeSession();
+  const doneN=st?Math.min(words.length,st.pos):0;
+  const g=gradeSession(completedAll?words.length:doneN);
   const durSec=sessStart?Math.round((Date.now()-sessStart)/1000):0;
   const p=parts[0];
   stallStop();
@@ -615,7 +619,9 @@ function finish(){
       score:g.score, pct:g.pct, durSec, riwaya:SET.riwaya});
     saveHistory();
   }
-  const gline='النتيجة: '+g.score+'/'+g.total+' ('+g.pct+'٪) — '+g.grade;
+  const gline=completedAll
+    ?('النتيجة: '+g.score+'/'+g.total+' ('+g.pct+'٪) — '+g.grade)
+    :('أوقفت الجلسة عند '+arNum(doneN)+' من '+arNum(words.length)+' كلمة — أخطأت في '+arNum(g.wrong)+'. لا نسبة لأن النطاق لم يكتمل.');
   // auto-advance to next page (page-mode tasmee sessions)
   const autoNextPage = SET.autoNext && sessMode==='tasmee' && completedAll && selMode==='page' && curPage<604;
   if(autoNextPage){
