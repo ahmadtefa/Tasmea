@@ -196,3 +196,11 @@ Khaled: «لسه النغمة شغالة باستمرار... من أول ما أ
 - v17.8: the preamble skip also accepts isti'adha/basmala vocabulary up to 24 tokens, so a nine-word opening is not scored. v17.7: one clip per pending mistake (lastErrIdx guard), no double count, the 2.5 s re-check no longer re-enters the error path.
 - Verified with clip-play counting: opening with preamble 5→0 plays; correct from the first word 0; mistake then correct 1; mistake then wrong continuation 4→1; zero-mistake session 0 and 3/3; new mistake later 2. Fatiha suite still 29/29, both audio branches unchanged.
 - Known and unchanged: the first eight non-matching tokens of a session are warm-up, so a genuine mistake inside them is not flagged.
+
+## v17.10 / sw tasmee-v17-31 — the tone was the mic restart loop (Dec 5, 17:30)
+His diagnostics screenshot showed «آخر ما سمع: —», 0 words, 0 errors, 0 conflicts while the app said «يسمعك الآن»: the recognizer was returning nothing.
+- The tone: onend with no results restarted the recognizer immediately, with no backoff. Measured 80 starts in 4 s — each one is a blip on the phone. Now empty restarts back off 0.4/0.8/1.6/3.2 s (cap 4 s), the counter resets on any result, and after 6 empties the session pauses with «لم أسمعك — تأكد من الميكروفون ثم اضغط «متابعة»». Same harness after: 4 starts in 4 s.
+- Diagnostics gained «الميكروفون» (last start / last end with or without results / exact recognizer error code) and «محاولات بلا نتيجة».
+- Mid-ayah start was a real bug: the opening tolerance swallowed his first eight words one at a time so the forward anchor never had the three tokens it needs, then the ninth word was scored against word 1 (0/1232, false mistake). The tolerance now waits for three tokens first. Mid-ayah start from word 2 and word 6 both clean.
+- Version label: build.py now injects APP_VER (17.10) and APP_CACHE (read from sw.js) into الإعدادات, so the line reads «نسخة 17.10 · tasmee-v17-31». It had been stuck at 17.2, which is why nobody could tell which build he was on.
+- Grey placeholders at 0 words are the «إخفاء النص» default, not a state bug.
