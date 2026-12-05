@@ -187,3 +187,4 @@ Khaled reported: «بيجيب النغمة ويستمر على طول» — in �
 - sw CACHE tasmee-v17-27 → tasmee-v17-28.
 - Verified: jsdom audio-fail and audio-ok runs both show the panel and end 2/3; Fatiha suite still 29/29; live page boots clean. Visual proof captured in auto mode at حزب ١٢ (panel 872–1290, action bar 1308) for both audio states.
 - Store screen 2 is now stale (panel moved, second line reworded); the other five are unaffected. Re-shoot pending Main's go-ahead since the six-file set was closed.
+- Store screen 2 re-shot after the panel move: surah mode الفاتحة 6–6, manual mode, «القويم» for «الْمُسْتَقِيمَ», 1080x1920, top edge on the stats row, panel 872–1290 above the action bar at 1308. Old file kept as store-2-mistake-oldpanel.png. Capture harness deleted again after the shot.
