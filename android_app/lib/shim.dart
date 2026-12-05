@@ -71,6 +71,17 @@ const String speechShimJs = r'''
     },
     nativeError: function(code){
       window.__tasmeeNative.error = code; nativeNote('error', code);
+      /* sticky: the next 'listening' overwrites the note, so the raw native code also
+         goes to its own row that nothing else touches */
+      try { if (window.__tasmeeErrNote) window.__tasmeeErrNote(code); } catch(e){}
+    },
+    level: function(db){
+      window.__tasmeeLvl = db;
+      try { if (window.__tasmeeLvlNote) window.__tasmeeLvlNote(db); } catch(e){}
+    },
+    locale: function(info){
+      window.__tasmeeLocale = info;
+      try { if (window.__tasmeeLocaleNote) window.__tasmeeLocaleNote(info); } catch(e){}
     },
     stalled: function(){
       nativeNote('stalled');

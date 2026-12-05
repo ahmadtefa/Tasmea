@@ -50,12 +50,13 @@ class _TasmeePageState extends State<TasmeePage> {
   bool _listening = false;
   String _lang = 'ar-SA';
   String? _localeId;
+  List<String> _arabicLocales = [];
   bool _loadedFallback = false;
   Timer? _restartTimer;
   int _failStreak = 0;
   int _emptyStreak = 0;
   bool _started = false;
-  static const String kShellVer = '1.2.2 (12)';
+  static const String kShellVer = '1.2.3 (13)';
 
   @override
   void initState() {
@@ -111,9 +112,18 @@ class _TasmeePageState extends State<TasmeePage> {
         }
       }
       _localeId = hit?.localeId ?? _lang.replaceAll('-', '_');
+      _arabicLocales = locales
+          .map((l) => l.localeId)
+          .where((id) => id.replaceAll('-', '_').toLowerCase().startsWith('ar'))
+          .toList();
     } catch (_) {
       _localeId = _lang.replaceAll('-', '_');
     }
+    _js('window.__tasmeeSR&&__tasmeeSR.locale(${jsonEncode({
+          'chosen': _localeId,
+          'count': _arabicLocales.length,
+          'arabic': _arabicLocales.take(8).toList(),
+        })})');
   }
 
   Future<void> _listenOnce() async {
@@ -122,10 +132,17 @@ class _TasmeePageState extends State<TasmeePage> {
     try {
       await _stt.listen(
         onResult: _onResult,
+        onSoundLevelChange: _onLevel,
         localeId: _localeId,
         listenFor: const Duration(minutes: 5),
-        /* a short endpointer: a final must land at a breath, not 20s after the ayah */
-        pauseFor: const Duration(milliseconds: 1200),
+        /* pauseFor is NOT an endpointer setting: the plugin runs a Dart timer of
+           min(listenFor, pauseFor) from the moment listen() starts and calls stop() when
+           no result has arrived for that long (speech_to_text.dart: 529-534, 542-557).
+           At 1200 ms every session was killed 1.2 s in, before Android's recognizer had
+           returned a single partial — the mic looked like it was listening forever.
+           Google's own endpointer still ends the session at a breath; this only has to be
+           longer than the time the recognizer needs to answer. */
+        pauseFor: const Duration(milliseconds: 8000),
         listenOptions: SpeechListenOptions(
           partialResults: true,
           cancelOnError: false,
@@ -168,6 +185,10 @@ class _TasmeePageState extends State<TasmeePage> {
     } else {
       _js('window.__tasmeeSR&&__tasmeeSR.partial($json)');
     }
+  }
+
+  void _onLevel(double db) {
+    _js('window.__tasmeeSR&&__tasmeeSR.level(${db.toStringAsFixed(1)})');
   }
 
   void _onStatus(String status) {

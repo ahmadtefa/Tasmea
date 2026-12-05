@@ -440,6 +440,14 @@ window.__TASMEE_OK=true;
 
 /* ---------- the Android shell's native recognizer: its own state, and a way out ---------- */
 window.__tasmeeNativeNote=function(note){const el=$('dgShell');if(el)el.textContent=note||'—'};
+/* the shell's raw error code and locale, each on its own row so a restart's 'listening'
+   cannot hide them the way it hid the error code */
+window.__tasmeeErrN=0;
+window.__tasmeeErrNote=function(code){window.__tasmeeErrN++;const el=$('dgNErr');if(el)el.textContent=(code||'—')+' ×'+window.__tasmeeErrN};
+window.__tasmeeLocaleNote=function(info){const el=$('dgLoc');if(!el)return;
+  const ar=(info&&info.arabic)||[];
+  el.textContent=(info&&info.chosen?info.chosen:'—')+' · '+(ar.length?ar.length+' عربية: '+ar.slice(0,4).join(', '):'لا لغات عربية في الجهاز')};
+window.__tasmeeLvlNote=function(db){const el=$('dgLvl');if(el)el.textContent=(db===null||db===undefined?'—':String(db))};
 function shellCall(name,arg){try{return window.flutter_inappwebview&&window.flutter_inappwebview.callHandler(name,arg)}catch(_){return null}}
 function showOpenChrome(on){const b=$('openChrome');if(b)b.style.display=on?'block':'none'}
 window.__tasmeeStalled=function(){
