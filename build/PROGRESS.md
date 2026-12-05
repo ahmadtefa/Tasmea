@@ -178,3 +178,12 @@ Both were spotted while building the store screenshots, and both are user-visibl
 The rebuild is on hold until Main asks for it; Khaled is still testing and more changes are likely first.
 - When it is requested: run the workflow so it produces build-12, and make sure the bundled offline copy (`android_app/assets/index.html`, copied from the built `index.html` at CI time) is the current site, not older than the live page. Build-11's copy predates v17.2 and v17.3.
 - Report the versionName and versionCode chosen with the build. The shell loads the live Pages site at launch, so web-only fixes reach an installed app without a rebuild; only the offline fallback lags.
+
+## v17.4 / v17.5 / v17.6 — the hizb-12 mistake box (Dec 5, evening)
+Khaled reported: «بيجيب النغمة ويستمر على طول» — in حزب ١٢ the error tone fired but no correction text appeared.
+- v17.4 (session.js): when the shaikh clip fails, handleErr no longer clears the box. It keeps the panel, swaps the second line to «🔊 الصوت غير متاح الآن — اضغط «من الكلمة» للمحاولة مرة أخرى، ثم أكمل من نفس الكلمة.», re-arms setPend and starts a 6s checkAudio watchdog. playOneAyah now reports success (done(ok)) with a single-fire guard, and btnListenWord clears the box only on success.
+- v17.5 (style.css): the decisive fix. #errbox was in-flow inside the scrolling text card, so in a 1232-word hizb range it rendered far below the fold (measured top 76534 against an action bar at 1308). It now uses the fixed slot above the action bar, same as #stallbar: bottom calc(196px*var(--ts,1)), z-index 62.
+- v17.6 (body.html/style.css/views.js): «إيقاف الصوت» was position:fixed bottom:128px, ignored --ts, and overlapped the mic button whenever audio worked. #errbox and #stopaud now share one fixed stack (#fixstack); errbox also hides on tab switch now that it lives outside the tasmee view.
+- sw CACHE tasmee-v17-27 → tasmee-v17-28.
+- Verified: jsdom audio-fail and audio-ok runs both show the panel and end 2/3; Fatiha suite still 29/29; live page boots clean. Visual proof captured in auto mode at حزب ١٢ (panel 872–1290, action bar 1308) for both audio states.
+- Store screen 2 is now stale (panel moved, second line reworded); the other five are unaffected. Re-shoot pending Main's go-ahead since the six-file set was closed.
