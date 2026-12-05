@@ -146,14 +146,20 @@ function renderProgress(){
   // trend: last 15 sessions accuracy
   const last=HISTORY.slice(-15);
   if(last.length){
-    const W=100,H=36;
-    const pts=last.map((h,i)=>{
-      const x=last.length>1?(i/(last.length-1))*W:W/2, y=H-(h.pct/100)*H;
-      return x.toFixed(1)+','+y.toFixed(1);
-    }).join(' ');
-    $('trend').innerHTML='<svg viewBox="0 0 100 36" style="width:100%;height:70px" preserveAspectRatio="none">'+
-      '<polyline points="'+pts+'" fill="none" stroke="var(--green-500)" stroke-width="1.6"/></svg>'+
-      '<div class="small">دقة آخر '+last.length+' جلسة (اليمين الأقدم)</div>';
+    const W=100,H=36,pad=5;
+    const vals=last.map(h=>h.pct);
+    let lo=Math.min.apply(null,vals), hi=Math.max.apply(null,vals);
+    /* scale the axis to the data: scores between 95 and 100 must still read as a trend, not a flat line on a 0-100 axis */
+    if(hi-lo<10){const mid=(hi+lo)/2;lo=Math.max(0,Math.round(mid-5));hi=Math.min(100,Math.round(mid+5))}
+    if(hi-lo<1)hi=lo+1;
+    const yOf=v=>H-pad-((v-lo)/(hi-lo))*(H-2*pad);
+    const xy=last.map((h,i)=>{const x=last.length>1?(i/(last.length-1))*W:W/2;return [x,yOf(h.pct)]});
+    const pts=xy.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    const dots=xy.map(p=>'<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="1.3" fill="var(--green-500)"/>').join('');
+    $('trend').innerHTML='<svg viewBox="0 0 100 36" style="width:100%;height:96px" preserveAspectRatio="none">'+
+      '<line x1="0" y1="'+(H-pad)+'" x2="100" y2="'+(H-pad)+'" stroke="var(--line)" stroke-width=".4"/>'+
+      '<polyline points="'+pts+'" fill="none" stroke="var(--green-500)" stroke-width="1.4" stroke-linejoin="round"/>'+dots+'</svg>'+
+      '<div class="small">دقة آخر '+last.length+' جلسة (اليمين الأقدم) — من '+arNum(lo)+'٪ إلى '+arNum(hi)+'٪</div>';
   } else $('trend').innerHTML='<p class="small">لا توجد جلسات بعد — ابدأ أول تسميع.</p>';
   // suggestions
   $('suggest').innerHTML=buildSuggestions().map(s=>'<li>'+s+'</li>').join('');
@@ -420,7 +426,8 @@ function boot(){
   const saved=(()=>{try{return localStorage.getItem(SKEY)}catch(_){return null}})();
   if(!tryRestore(saved)){parts=[];load()}
   setUI();renderSettings();renderProgress();
-  $('hintLine').textContent='افتح الصفحة في Chrome واسمح للميكروفون. التعرف على الكلام يحتاج إنترنت. البرنامج يقارن الكلمات فقط ولا يتحقق من التجويد.';
+  if(window.__tasmeeApp){const hl=$('hintLine');if(hl)hl.style.display='none'}
+  else $('hintLine').textContent='افتح الصفحة في Chrome واسمح للميكروفون. التعرف على الكلام يحتاج إنترنت. البرنامج يقارن الكلمات فقط ولا يتحقق من التجويد.';
 }
 boot();
 window.__TASMEE_OK=true;
