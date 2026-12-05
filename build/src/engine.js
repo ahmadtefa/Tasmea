@@ -63,6 +63,9 @@ function step(st,toks,force){
  if(rep)continue
   // nothing recited yet: speech before the first word (isti'adha, "بسم الله", warm-up) is not a mistake
   if(!st.touched&&st.pos===0&&st.lead<8){st.lead++;st.cur++;continue}
+  /* the isti'adha plus the basmala is nine words: a warm-up longer than that first cap must never
+     turn into a mistake at the first real word (that fired the correction clip on every word after) */
+  if(!st.touched&&st.pos===0&&st.lead<24&&(isIsti(T.c)||(st.lead>0&&isBsm(T.c)))){st.lead++;st.cur++;continue}
   if(st.first&&st.first[st.pos]&&!ok(T.c,w)&&isIsti(T.c)){st.cur++;continue}
   if(T.c.every(x=>x.length<=1)){st.cur++;continue}
   const fin=T.fin||force;
