@@ -277,39 +277,41 @@ function onWords(){
   if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
   const sim2=clone(st);const ev2=step(sim2,all,false);
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
+  if(tent>lastTent){lastTent=tent;lastProg=Date.now();stallRestarts=0;hideStall()}
   render();
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
   if(st.pos>=words.length){finish();return}
   if(er||(sim2.cur<all.length&&hasInterim)){const er0=er||{after:0};const go=()=>{if(busy||!running)return;const s3=clone(st);const ev3=step(s3,flat(),true);const e3=ev3.find(x=>x.type==='err');if(e3){handleErr(e3)}};
-   if(er0.after>=3&&er)go();else errTimer=setTimeout(go,1400)}
+   if(er0.after>=3&&er)go();else errTimer=setTimeout(go,2500)}
 }
 
 /* ---------- stall guard: a session must never hang ---------- */
-const SIL_MS=window.__STALL_SILENCE||8000, NOPROG_MS=window.__STALL_NOPROG||15000, TICK_MS=window.__STALL_TICK||1000;
-let lastAct=0, lastProg=0, stallRestarts=0, stallTimer=null, prevAllKey='', segsBase=null;
-function hideStall(){const b=$('stallbar');if(b)b.style.display='none'}
+const SIL_MS=window.__STALL_SILENCE||18000, NOPROG_MS=window.__STALL_NOPROG||45000, QUIET_MS=window.__STALL_QUIET||12000, TICK_MS=window.__STALL_TICK||1000;
+let lastAct=0, lastProg=0, lastTent=0, stallRestarts=0, stallTimer=null, prevAllKey='', segsBase=null;
+const STALL_MSG='تابع القراءة من حيث توقفت، أو استمع لهذه الكلمة، أو تخطَّها';
+function hideStall(){const b=$('stallbar');if(b)b.style.display='none';const m=$('msg');if(m&&m.textContent===STALL_MSG)m.textContent=''}
 function showStall(){
   if(!running||busy||paused||!st||!words.length)return;
   const i=Math.min(st.pos,words.length-1),w=words[i];
   $('stallWord').textContent=w?('«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'';
   $('stallListen').style.display=(!assistAllowed&&sessMode==='final')?'none':'';
   $('stallbar').style.display='flex';
-  setMsg('لم تصلني الكلمة الحالية — أعدها بوضوح، أو استمع لها، أو تخطَّها');
+  setMsg(STALL_MSG);
 }
-function stallReset(){lastAct=Date.now();lastProg=Date.now();stallRestarts=0;hideStall()}
+function stallReset(){lastAct=Date.now();lastProg=Date.now();lastTent=st?st.pos:0;stallRestarts=0;hideStall()}
 function stallKick(){
   clearInterval(stallTimer);stallReset();
   stallTimer=setInterval(()=>{
     if(!running||busy||paused){lastAct=Date.now();lastProg=Date.now();return}
     if(!st||st.pos>=words.length)return;
     if($('stallbar').style.display==='flex')return;
-    const now=Date.now();
-    if(now-lastAct>SIL_MS){
-      if(stallRestarts<1){stallRestarts++;lastAct=Date.now();try{killRec()}catch(_){}softResetSpeech();try{startRec()}catch(_){}}
-      else showStall();
+    const now=Date.now(), quiet=now-lastAct;
+    if(quiet>SIL_MS){
+      if(stallRestarts<1){stallRestarts++;lastAct=now;lastProg=now;lastTent=st.pos;try{killRec()}catch(_){}softResetSpeech();try{startRec()}catch(_){}}
+      else if(quiet>QUIET_MS)showStall();
       return;
     }
-    if(now-lastProg>NOPROG_MS)showStall();
+    if(now-lastProg>NOPROG_MS&&quiet>QUIET_MS)showStall();
   },TICK_MS);
 }
 function stallStop(){clearInterval(stallTimer);stallTimer=null;hideStall()}
@@ -541,7 +543,7 @@ function startSession(){
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
   stopAudio();if(!parts.length)load();else load();
   resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;syncWake();startRec();
-  stallKick();
+  stallKick();lastTent=st.pos;
   sessStart=Date.now();
   setMsg(sessMode==='test'||sessMode==='final'?'ابدأ القراءة من حفظك…':'ابدأ التلاوة…');
   setUI();
