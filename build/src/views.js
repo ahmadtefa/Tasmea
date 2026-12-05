@@ -109,7 +109,7 @@ function renderSettings(){
   $('setBsm').checked=!!SET.bsmRec;
   applyTheme();applyFont();
   renderDlList();
-  $('verLine').textContent='تسميع — نسخة '+APP_VER+' · '+APP_CACHE+' — يقارن الكلمات فقط ولا يتحقق من التجويد؛ راجع شيخًا لإتقان الأداء.';
+  $('verLine').textContent='تسميع — نسخة '+APP_VER+' · '+APP_CACHE+(window.__tasmeeShellVer?(' · غلاف '+window.__tasmeeShellVer):'')+' — يقارن الكلمات فقط ولا يتحقق من التجويد؛ راجع شيخًا لإتقان الأداء.';
 }
 $('setHide').onchange=e=>{SET.hide=e.target.checked;saveSet();render()};
 $('setAutoNext').onchange=e=>{SET.autoNext=e.target.checked;saveSet()};
@@ -437,3 +437,19 @@ function boot(){
 }
 boot();
 window.__TASMEE_OK=true;
+
+/* ---------- the Android shell's native recognizer: its own state, and a way out ---------- */
+window.__tasmeeNativeNote=function(note){const el=$('dgShell');if(el)el.textContent=note||'—'};
+function shellCall(name,arg){try{return window.flutter_inappwebview&&window.flutter_inappwebview.callHandler(name,arg)}catch(_){return null}}
+function showOpenChrome(on){const b=$('openChrome');if(b)b.style.display=on?'block':'none'}
+window.__tasmeeStalled=function(){
+  window.__tasmeeNativeNote('توقف الغلاف بعد ٦ محاولات بلا صوت');
+  setMsg('الميكروفون لا يصل منه صوت داخل التطبيق — افتحه في Chrome وتابع');
+  showOpenChrome(true);
+};
+(function(){
+  const b=$('openChrome');
+  if(b)b.onclick=()=>{shellCall('openChrome',{url:location.href})};
+  const p=shellCall('shellVer');
+  if(p&&p.then)p.then(v=>{window.__tasmeeShellVer=v;try{renderSettings()}catch(_){}}).catch(()=>{});
+})();

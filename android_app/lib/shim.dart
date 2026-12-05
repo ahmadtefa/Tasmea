@@ -26,9 +26,16 @@ const String speechShimJs = r'''
   }
   SR.prototype.start = function(){
     if (this._active) throw new Error('InvalidStateError');
-    this._active = true; this._finals = []; this._partial = null; cur = this;
+    this._active = true; this._started = false; this._finals = []; this._partial = null; cur = this;
     call('srStart', {lang: this.lang});
-    var self = this; setTimeout(function(){ if(self._active && self.onstart) try{self.onstart({})}catch(e){} }, 0);
+    /* the page must not be told we are listening until the native recognizer really is:
+       a local onstart here is what let the app say «يسمعك الآن» while Android heard nothing */
+    var self = this;
+    setTimeout(function(){
+      if (self._active && !self._started) {
+        window.__tasmeeSR.error('start-timeout');
+      }
+    }, 4000);
   };
   SR.prototype.stop = function(){ this._close(false); };
   SR.prototype.abort = function(){ this._close(false); };
@@ -46,7 +53,29 @@ const String speechShimJs = r'''
     var idx = Math.max(0, list.length - 1);
     try { this.onresult({resultIndex: idx, results: list}); } catch(e){}
   };
+  window.__tasmeeNative = {status:'', error:'', note:'', at:0};
+  function nativeNote(kind, val){
+    window.__tasmeeNative.status = kind;
+    window.__tasmeeNative.note = kind + (val ? ': ' + val : '');
+    window.__tasmeeNative.at = Date.now();
+    try { if (window.__tasmeeNativeNote) window.__tasmeeNativeNote(window.__tasmeeNative.note); } catch(e){}
+  }
   window.__tasmeeSR = {
+    started: function(){
+      if (!cur) return;
+      cur._started = true; nativeNote('listening');
+      if (cur.onstart) try { cur.onstart({}) } catch(e){}
+    },
+    status: function(name){
+      nativeNote('status', name);
+    },
+    nativeError: function(code){
+      window.__tasmeeNative.error = code; nativeNote('error', code);
+    },
+    stalled: function(){
+      nativeNote('stalled');
+      try { if (window.__tasmeeStalled) window.__tasmeeStalled(); } catch(e){}
+    },
     partial: function(alts){
       if (!cur) return;
       cur._partial = mkResult(alts, false); cur._emit();

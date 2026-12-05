@@ -53,6 +53,9 @@ class _TasmeePageState extends State<TasmeePage> {
   bool _loadedFallback = false;
   Timer? _restartTimer;
   int _failStreak = 0;
+  int _emptyStreak = 0;
+  bool _started = false;
+  static const String kShellVer = '1.2.2 (12)';
 
   @override
   void initState() {
@@ -159,7 +162,7 @@ class _TasmeePageState extends State<TasmeePage> {
     if (!_wanted) return;
     final json = _altsJson(r);
     if (json == '[]') return;
-    _failStreak = 0;
+    _failStreak = 0; _emptyStreak = 0;
     if (r.finalResult) {
       _js('window.__tasmeeSR&&__tasmeeSR.final($json)');
     } else {
@@ -168,28 +171,53 @@ class _TasmeePageState extends State<TasmeePage> {
   }
 
   void _onStatus(String status) {
-    // 'done' / 'notListening' = Android ended the session (silence etc.)
+    // every status goes to the page, unmapped: the diagnostics panel shows it verbatim
+    _js('window.__tasmeeSR&&__tasmeeSR.status(${jsonEncode(status)})');
+    if (status == 'listening') {
+      _listening = true; _started = true; _emptyStreak = 0;
+      _js('window.__tasmeeSR&&__tasmeeSR.started()');
+      return;
+    }
     if (status == 'done' || status == 'notListening') {
       _listening = false;
-      if (_wanted) {
-        _js('window.__tasmeeSR&&__tasmeeSR.segEnd()');
-        _scheduleRestart(150);
+      if (!_wanted) return;
+      _js('window.__tasmeeSR&&__tasmeeSR.segEnd()');
+      _emptyStreak++;
+      if (_emptyStreak >= 6) {
+        _wanted = false;
+        _js('window.__tasmeeSR&&__tasmeeSR.stalled()');
+        return;
       }
+      _scheduleRestart(_backoffMs(_emptyStreak));
     }
+  }
+
+  int _backoffMs(int streak) {
+    var ms = 150 * (1 << (streak - 1).clamp(0, 5));
+    if (ms > 4000) ms = 4000;
+    return ms;
   }
 
   void _onError(SpeechRecognitionError e) {
     _listening = false;
-    if (!_wanted) return;
     final id = e.errorMsg;
-    // normal "nothing heard" cases: just listen again
+    // the raw native code reaches the page before anything is interpreted
+    _js('window.__tasmeeSR&&__tasmeeSR.nativeError(${jsonEncode(id)})');
+    if (!_wanted) return;
+    // normal "nothing heard" cases: listen again, with a backoff, never in a tight loop
     if (id == 'error_no_match' || id == 'error_speech_timeout') {
       _js('window.__tasmeeSR&&__tasmeeSR.segEnd()');
-      _scheduleRestart(150);
+      _emptyStreak++;
+      if (_emptyStreak >= 6) {
+        _wanted = false;
+        _js('window.__tasmeeSR&&__tasmeeSR.stalled()');
+        return;
+      }
+      _scheduleRestart(_backoffMs(_emptyStreak));
       return;
     }
     if (id == 'error_busy' || id == 'error_client') {
-      _scheduleRestart(600);
+      _scheduleRestart(1200);
       return;
     }
     _failStreak++;
@@ -199,7 +227,7 @@ class _TasmeePageState extends State<TasmeePage> {
     if (id == 'error_language_not_supported' ||
         id == 'error_language_unavailable') code = 'language-not-supported';
     if (code == 'network' && _failStreak < 3) {
-      _scheduleRestart(800);
+      _scheduleRestart(1500);
       return;
     }
     _wanted = false;
@@ -209,7 +237,7 @@ class _TasmeePageState extends State<TasmeePage> {
   Future<void> _onStart(Map args) async {
     _lang = (args['lang'] ?? 'ar-SA').toString();
     _wanted = true;
-    _failStreak = 0;
+    _failStreak = 0; _emptyStreak = 0; _started = false;
     final ok = await _ensureStt();
     if (!ok) {
       _wanted = false;
@@ -218,6 +246,13 @@ class _TasmeePageState extends State<TasmeePage> {
     }
     await _pickLocale();
     await _listenOnce();
+  }
+
+  Future<void> _openInChrome(String url) async {
+    try {
+      final browser = ChromeSafariBrowser();
+      await browser.open(url: WebUri(url));
+    } catch (_) {}
   }
 
   Future<void> _onStop() async {
@@ -290,6 +325,21 @@ class _TasmeePageState extends State<TasmeePage> {
                   _onStop();
                   return null;
                 },
+              );
+              c.addJavaScriptHandler(
+                handlerName: 'openChrome',
+                callback: (args) {
+                  final m = (args.isNotEmpty && args[0] is Map)
+                      ? args[0] as Map
+                      : {};
+                  final u = (m['url'] ?? kPagesUrl).toString();
+                  _openInChrome(u);
+                  return null;
+                },
+              );
+              c.addJavaScriptHandler(
+                handlerName: 'shellVer',
+                callback: (args) => kShellVer,
               );
             },
             onPermissionRequest: (c, req) async => PermissionResponse(
