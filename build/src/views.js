@@ -175,21 +175,22 @@ function renderProgress(){
   const MODE_NAME={tasmee:'تسميع',test:'اختبار',final:'اختبار نهائي',mut:'متشابهات',review:'مراجعة أخطاء','review-round':'إعادة أخطاء'};
   $('history').innerHTML=HISTORY.length?HISTORY.slice().reverse().slice(0,30).map(h=>{
     const d=new Date(h.ts);
-    const dd=d.toLocaleDateString('ar-EG',{day:'numeric',month:'short'})+' '+d.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'});
+    /* Latin digits, like the rest of the UI: Arabic-Indic ٥ renders as a circle and reads as a zero */
+    const dd=d.toLocaleDateString('ar-EG-u-nu-latn',{day:'numeric',month:'short'})+' '+d.toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'});
     const where=h.parts?('عدة مواضع'):(sname(h.sura-1)+' '+h.from+'–'+h.to);
     return '<div class="listrow"><span>'+dd+' — '+(MODE_NAME[h.mode]||h.mode)+'<br><span class="small">'+where+' ('+(h.riwaya==='warsh'?'ورش':'حفص')+')</span></span><span class="pill '+(h.pct>=90?'g':h.pct>=70?'y':'r')+'">'+h.pct+'٪</span></div>';
   }).join(''):'<p class="small">لا توجد جلسات محفوظة بعد.</p>';
 }
-function arNum(n){return Number(n).toLocaleString('ar-EG')}
+function arNum(n){return String(n)}
 function buildSuggestions(){
   const out=[];
-  const ms=Object.values(MISTAKES).filter(m=>m.riwaya===SET.riwaya);
+  const ms=Object.values(MISTAKES).filter(m=>m.riwaya===SET.riwaya&&m.count>0);
   if(!HISTORY.length){out.push('ابدأ بجلسة تسميع قصيرة (صفحة أو أقل) يوميًا بدل جلسة طويلة متقطعة.');return out}
   // most-mistaken surahs
   const byS={};
   ms.forEach(m=>{byS[m.sura]=(byS[m.sura]||0)+m.count});
   const worst=Object.entries(byS).sort((a,b)=>b[1]-a[1])[0];
-  if(worst)out.push('أكثر سورة أخطأت فيها هي '+sname(worst[0]-1)+' ('+arNum(worst[1])+' خطأ) — خصص لها جلسة مراجعة هذا الأسبوع.');
+  if(worst&&worst[1]>0)out.push('أكثر سورة أخطأت فيها هي '+sname(worst[0]-1)+' ('+arNum(worst[1])+' خطأ) — خصص لها جلسة مراجعة هذا الأسبوع.');
   const due=dueMistakes();
   if(due.length)out.push('عندك '+arNum(due.length)+' كلمة مستحقة للمراجعة — ابدأ بها من تبويب «تقدّمي» قبل أي تسميع جديد.');
   const recent=HISTORY.slice(-5);
