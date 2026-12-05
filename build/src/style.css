@@ -234,3 +234,8 @@ body.theme-b #stallbar b{color:#e3c766}
 #diag .dg-r{margin:2px 0;word-break:break-word}
 #diag .dg-r b{color:#9fd8c4;font-weight:600}
 #diag #dgErr{color:#ffc9c9}
+
+/* long select labels must never spill outside the settings card */
+.setrow{flex-wrap:wrap}
+.setrow .lab{flex:1 1 55%;min-width:0}
+.setrow .sel{flex:0 1 auto;max-width:100%;min-width:0}

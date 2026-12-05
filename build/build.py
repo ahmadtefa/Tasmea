@@ -4,7 +4,7 @@ import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'build' / 'src'
-VER = '17.0'
+VER = '17.1'
 
 def read(p): return (SRC / p).read_text(encoding='utf-8')
 
