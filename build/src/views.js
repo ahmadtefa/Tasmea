@@ -411,6 +411,7 @@ $('stopaud').onclick=()=>{
 /* ---------- boot ---------- */
 function boot(){
   fillSuraSel();
+  try{diagShow()}catch(_){}
   applyTheme();
   syncAutoPlay();
   suraSel.value=0;fromInp.value=1;toInp.value=suraData(0).a.length;
