@@ -212,3 +212,13 @@ His 19:01 screenshot on the new build: «الميكروفون: يستمع — م
 - Consequence: the 17.10 page-side backoff never engages inside the app, because the shim never fires onend.
 - Shipped page-side: an 8 s no-result watchdog that replaces «يسمعك الآن» with «لم يصل أي صوت من الميكروفون…» and records «لا نتيجة منذ ٨ ثوانٍ» in التشخيص. Version line «نسخة 17.11 · tasmee-v17-32».
 - Next step belongs to the shell (backoff + forwarding status/errors), which needs a rebuild — still on hold. Alternative: ship as a TWA so the app runs in Chrome, or add an «افتح في Chrome» escape hatch.
+
+## v17.12 + build-12 — the shell bridge, and a fabricated score (Dec 5, 19:20)
+- Chrome worked on the same phone, so the page and the recognizer were fine and the APK bridge was the fault. Shell changes: no local onstart (the page only learns it is listening when Android reports 'listening', otherwise 'start-timeout' after 4 s); every status and raw error code forwarded to the page and shown in a new «الغلاف» diagnostics row; restarts back off 150→4000 ms and stop after 6 empty sessions with stalled(); «افتح في Chrome» hatch in the fix stack opening the same URL in a Custom Tab. pubspec 1.2.2+12, workflow tags build-12.
+- build-12 published: https://github.com/khaledabdelsame84-create/Tasmea/releases/tag/build-12 — tasmee.apk 45,896,151 B, tasmee.aab 47,373,594 B, tasmee-setup.exe 403,204 B, versionName 1.2.2 / versionCode 12, from commit e63969d.
+- Not tested on a real device with a real microphone.
+
+## v17.13 / sw tasmee-v17-34 — the score is no longer fabricated (Dec 5, 19:21)
+Khaled recited nine words of حزب ١٢ and the app reported «1232/1232 (100٪) — ممتاز» next to a header reading 9/1232.
+- gradeSession() scored total=words.length (the whole range) and subtracted mistakes, so progress never entered the result. Now total is the words actually reached; an early end says «أوقفت الجلسة عند 9 من 1232 كلمة — أخطأت في 0. لا نسبة لأن النطاق لم يكتمل.» with no percentage and no grade. 100٪ can only appear when the whole range was matched.
+- Completed sessions unchanged: الفاتحة suite 29/29 in the five passing variants; the dropped-word case still stops as designed.
