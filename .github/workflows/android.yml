@@ -109,9 +109,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="build-${{ github.run_number }}"
-          IDENT=$(cat dist/apk/identity.txt | tr '\n' ' ')
-          gh release create "$TAG" dist/apk/tasmee.apk dist/apk/tasmee.aab dist/setup/tasmee-setup.exe \
+          {
+            cat dist/apk/identity.txt
+            echo
+            echo "ويندوز: افتح https://khaledabdelsame84-create.github.io/Tasmea/ في Edge أو Chrome ثم ثبّته من شريط العنوان، وهو بيتحدث تلقائيا."
+            echo "tasmee-setup.exe بديل غير موقّع بشهادة، فممكن يظهر تنبيه SmartScreen أو Smart App Control."
+            echo "أندرويد: حمّل tasmee.apk وثبّته. ملف tasmee.aab مخصص لرفعه في Google Play Console."
+            echo "التحديثات اللي على الموقع بتظهر في البرنامج تلقائيا."
+          } > notes.txt
+          gh release create "$TAG" \
+            dist/apk/tasmee.apk dist/apk/tasmee.aab dist/setup/tasmee-setup.exe \
             --title "تسميع - نسخة ${{ github.run_number }}" \
-            --notes "$IDENT
-ويندوز (الأفضل): افتح الرابط https://khaledabdelsame84-create.github.io/Tasmea/ في Edge أو Chrome ثم ثبّته من شريط العنوان، وهو بيتحدث تلقائيا. ملف tasmee-setup.exe متاح كبديل: غير موقّع بشهادة، فممكن يظهر ويندوز تنبيه SmartScreen أو Smart App Control، ولو ما تحبش تكمل استخدم طريقة المتصفح. أندرويد: حمّل tasmee.apk وثبّته (ممكن يطلب السماح بالتثبيت من مصادر غير معروفة). التحديثات اللي على الموقع بتظهر في البرنامج تلقائيا." \
+            --notes-file notes.txt \
             --latest
