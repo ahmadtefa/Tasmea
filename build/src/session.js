@@ -110,7 +110,7 @@ function load(){
 function setMsg(t){ $('msg').textContent=t; }
 
 /* ---------- diagnostics (opt-in from settings) ---------- */
-let diagRaw='',diagN=0,diagErr='';
+let diagRaw='',diagN=0,diagErr='',diagMiss='';
 function diagShow(){const el=$('diag');if(!el)return;el.style.display=SET.diag?'block':'none';diagUpd()}
 function diagUpd(){
  if(!SET.diag)return;const el=$('diag');if(!el||el.style.display==='none')return;
@@ -122,6 +122,7 @@ function diagUpd(){
  $('dgPtr').textContent=st?String(st.cur):'0';
  $('dgTot').textContent=String(words.length);
  $('dgErr').textContent=diagErr||'لا يوجد';
+ const dm=$('dgMiss');if(dm)dm.textContent=diagMiss||'لا يوجد';
 }
 
 /* ---------- rendering ---------- */
@@ -243,7 +244,8 @@ function errBox(w, said, kind){
 }
 function handleErr(r){
   busy=true;killRec();stopAudio();
-  const i=r.idx,w=words[i];showErr=i;errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null});
+  const i=r.idx,w=words[i];showErr=i;diagMiss='«'+w.t+'» ← «'+(r.said||(r.kind||'؟'))+'»';try{if(SET.diag)diagUpd()}catch(_){}
+  errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null});
   logMistake(SET.riwaya, w.sura+1, w.ay, w.t, r.kind==='wrong'?r.said:null);
   const k=ayStart(i),j0=i-k;
   const tm=hasTimings()?timingsFor(w.sura,w.ay):null;
