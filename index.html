@@ -298,7 +298,7 @@ setTimeout(__tasWd,12000);
     <div id="qcard"><div id="text"></div><div id="heard"></div></div>
     <div id="errbox"></div>
     <div id="stallbar">
-      <div class="sb-txt">توقّفنا عند <b id="stallWord"></b> — تابع القراءة، أو:</div>
+      <div class="sb-txt"><span id="stallWhy">توقّفنا عند</span> <b id="stallWord"></b> — <span id="stallHint">تابع القراءة، أو:</span></div>
       <div class="sb-btns">
         <button id="stallListen">🔊 استمع لهذه الكلمة</button>
         <button id="stallRetry">↺ متابعة المحاولة</button>
@@ -926,17 +926,30 @@ function onWords(){
 }
 
 /* ---------- stall guard: a session must never hang ---------- */
-const SIL_MS=window.__STALL_SILENCE||18000, NOPROG_MS=window.__STALL_NOPROG||45000, QUIET_MS=window.__STALL_QUIET||12000, TICK_MS=window.__STALL_TICK||1000;
-let lastAct=0, lastProg=0, lastTent=0, stallRestarts=0, stallTimer=null, prevAllKey='', segsBase=null;
-const STALL_MSG='توقّفنا عند هذه الكلمة — تابع القراءة، أو استمع لها، أو تخطَّها';
-function hideStall(){const b=$('stallbar');if(b)b.style.display='none';const m=$('msg');if(m&&m.textContent===STALL_MSG)m.textContent=''}
-function showStall(){
+const SIL_MS=window.__STALL_SILENCE||18000, NOPROG_MS=window.__STALL_NOPROG||20000, QUIET_MS=window.__STALL_QUIET||12000, TICK_MS=window.__STALL_TICK||1000;
+let lastAct=0, lastProg=0, lastTent=0, stallRestarts=0, stallTimer=null, prevAllKey='', segsBase=null, stallKind=null, stallMsg='';
+function hideStall(){const b=$('stallbar');if(b)b.style.display='none';const m=$('msg');if(m&&stallMsg&&m.textContent===stallMsg)m.textContent='';stallKind=null;stallMsg=''}
+function showStall(kind){
   if(!running||busy||paused||!st||!words.length)return;
+  kind=kind||'match';
+  const bar=$('stallbar'),shown=bar.style.display==='flex';
+  if(shown&&stallKind===kind)return;
   const i=Math.min(st.pos,words.length-1),w=words[i];
-  $('stallWord').textContent=w?('«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'';
+  const word=w?('«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'';
+  $('stallWord').textContent=word;
+  if(kind==='silent'){
+    $('stallWhy').textContent='لا يصلني صوت الآن — توقّفنا عند';
+    $('stallHint').textContent='تأكد من الميكروفون، أو تابع القراءة:';
+    stallMsg='لا يصلني صوت الآن — تأكد من الميكروفون أو تابع القراءة';
+  }else{
+    $('stallWhy').textContent='لم تُطابق بعد';
+    $('stallHint').textContent='استمع لها، أو تخطَّها، أو تابع القراءة:';
+    stallMsg='لم تُطابق بعد كلمة '+word+' — استمع لها أو تخطَّها، أو تابع القراءة';
+  }
   $('stallListen').style.display=(!assistAllowed&&sessMode==='final')?'none':'';
-  $('stallbar').style.display='flex';
-  setMsg(STALL_MSG);
+  bar.style.display='flex';
+  stallKind=kind;
+  setMsg(stallMsg);
 }
 function stallReset(){lastAct=Date.now();lastProg=Date.now();lastTent=st?st.pos:0;stallRestarts=0;hideStall()}
 function stallKick(){
@@ -944,14 +957,14 @@ function stallKick(){
   stallTimer=setInterval(()=>{
     if(!running||busy||paused){lastAct=Date.now();lastProg=Date.now();return}
     if(!st||st.pos>=words.length)return;
-    if($('stallbar').style.display==='flex')return;
     const now=Date.now(), quiet=now-lastAct;
-    if(quiet>SIL_MS){
+    if(quiet>SIL_MS){          /* nothing arriving at all: a listening problem, restart once */
       if(stallRestarts<1){stallRestarts++;lastAct=now;lastProg=now;lastTent=st.pos;try{killRec()}catch(_){}softResetSpeech();try{startRec()}catch(_){}}
-      else if(quiet>QUIET_MS)showStall();
+      else if(quiet>QUIET_MS)showStall('silent');
       return;
     }
-    if(now-lastProg>NOPROG_MS&&quiet>QUIET_MS)showStall();
+    /* speech is arriving but no word has matched for a while: a matching problem, never blame the mic */
+    if(now-lastProg>NOPROG_MS)showStall('match');
   },TICK_MS);
 }
 function stallStop(){clearInterval(stallTimer);stallTimer=null;hideStall()}
