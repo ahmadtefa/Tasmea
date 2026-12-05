@@ -36,7 +36,6 @@
   <section class="view on" id="view-tasmee">
     <div id="msg"></div>
     <div id="qcard"><div id="text"></div><div id="heard"></div></div>
-    <div id="errbox"></div>
     <div id="diag" style="display:none">
   <div class="dg-h">🔍 تشخيص <span id="dgState"></span></div>
   <div class="dg-r"><b>آخر ما سُمع:</b> <span id="dgRaw">—</span></div>
@@ -209,7 +208,7 @@
     <button id="btnReset2">↺ إعادة</button>
   </div>
 </div>
-<button id="stopaud">⏹ إيقاف الصوت</button>
+<div id="fixstack"><div id="errbox"></div><button id="stopaud">⏹ إيقاف الصوت</button></div>
 
 <nav id="tabs">
   <button data-v="view-tasmee" class="on"><span class="ic">🎤</span>تسميع</button>

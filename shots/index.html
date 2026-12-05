@@ -108,6 +108,10 @@ select,input{font-size:calc(16px*var(--fs,1));font-family:Tahoma,Arial,sans-seri
 #subrow{display:flex;gap:6px;width:min(94%,520px)}
 #subrow button{flex:1;min-height:calc(50px*var(--ts,1));border:0;border-radius:12px;font-size:calc(13.5px*var(--fs,1));font-weight:600;background:var(--sec-bg);color:var(--sec-fg)}
 #subrow button:disabled{opacity:.45}
+#fixstack{position:fixed;left:0;right:0;bottom:calc(196px*var(--ts,1));z-index:62;max-width:740px;margin:0 auto;width:calc(100% - 20px);display:flex;flex-direction:column;gap:8px;pointer-events:none}
+#fixstack>*{pointer-events:auto}
+#fixstack #errbox{position:static;left:auto;right:auto;bottom:auto;margin:0;width:100%;max-width:none}
+#fixstack #stopaud{position:static;left:auto;right:auto;bottom:auto;transform:none;margin:0;width:100%;max-width:none}
 #stopaud{position:fixed;bottom:128px;left:50%;transform:translateX(-50%);width:min(92%,480px);z-index:60;box-shadow:0 3px 12px #0006;border:0;border-radius:12px;min-height:calc(46px*var(--ts,1));background:var(--red);color:#fff;font-size:calc(16px*var(--fs,1));display:none}
 
 /* ---------- bottom tabs ---------- */
@@ -322,7 +326,6 @@ setTimeout(__tasWd,12000);
   <section class="view on" id="view-tasmee">
     <div id="msg"></div>
     <div id="qcard"><div id="text"></div><div id="heard"></div></div>
-    <div id="errbox"></div>
     <div id="diag" style="display:none">
   <div class="dg-h">🔍 تشخيص <span id="dgState"></span></div>
   <div class="dg-r"><b>آخر ما سُمع:</b> <span id="dgRaw">—</span></div>
@@ -495,7 +498,7 @@ setTimeout(__tasWd,12000);
     <button id="btnReset2">↺ إعادة</button>
   </div>
 </div>
-<button id="stopaud">⏹ إيقاف الصوت</button>
+<div id="fixstack"><div id="errbox"></div><button id="stopaud">⏹ إيقاف الصوت</button></div>
 
 <nav id="tabs">
   <button data-v="view-tasmee" class="on"><span class="ic">🎤</span>تسميع</button>
@@ -1411,6 +1414,7 @@ document.querySelectorAll('#tabs button').forEach(b=>{
     document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
     document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id===b.dataset.v));
     $('actions').style.display=(b.dataset.v==='view-tasmee')?'':'none';
+    if(b.dataset.v!=='view-tasmee')$('errbox').style.display='none';
     if(e.isTrusted&&b.dataset.v==='view-tasmee'&&!running&&!paused&&sessMode!=='normal'){sessMode='normal';testHidden=false;assistAllowed=true;parts=[];load();setUI();setMsg('')}
     if(b.dataset.v==='view-progress')renderProgress();
     if(b.dataset.v==='view-settings')renderSettings();
