@@ -110,7 +110,7 @@ function load(){
 function setMsg(t){ $('msg').textContent=t; }
 
 /* ---------- diagnostics (opt-in from settings) ---------- */
-let diagRaw='',diagN=0,diagErr='',diagMiss='';
+let diagRaw='',diagN=0,diagErr='',diagMiss='',diagStale=0;
 function diagShow(){const el=$('diag');if(!el)return;el.style.display=SET.diag?'block':'none';diagUpd()}
 function diagUpd(){
  if(!SET.diag)return;const el=$('diag');if(!el||el.style.display==='none')return;
@@ -122,6 +122,7 @@ function diagUpd(){
  $('dgPtr').textContent=st?String(st.cur):'0';
  $('dgTot').textContent=String(words.length);
  $('dgErr').textContent=diagErr||'لا يوجد';
+ const ds=$('dgStale');if(ds)ds.textContent=String(diagStale);
  const dm=$('dgMiss');if(dm)dm.textContent=diagMiss||'لا يوجد';
 }
 
@@ -276,6 +277,12 @@ function flat(){const out=[];segs.forEach(sg=>{const a0=sg.alts[0]||[];for(let j
 function onWords(){
   if(busy)return;clearTimeout(errTimer);errTimer=null;
   const all=flat();
+  /* a late chunk that belongs to words already passed (the previous ayah) must never be applied to the current position */
+  if(all.length&&st&&st.pos>2){
+   const lastT=all[all.length-1];let bi=-1,bs=0;
+   for(let i=0;i<st.pos-2;i++){const w=words[i];if(!w)continue;const sc=best(lastT.c,w.n);if(sc>bs){bs=sc;bi=i}}
+   if(bs>=0.92&&bi>=0&&bi<st.pos-2){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}return}
+  }
   const posB=st.pos;
   // recognizer revised its earlier tokens: resync the consumed pointer instead of waiting on tokens that will never come again
   const allKey=all.map(t=>t.c[0]).join('\u0001');
