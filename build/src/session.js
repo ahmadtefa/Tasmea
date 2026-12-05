@@ -18,6 +18,9 @@ let testHidden=false;        // text fully hidden (test/final)
 let assistAllowed=true;      // listen buttons allowed (false in final test)
 let wordTimes=[];            // commit timestamps per word idx (tajweed prototype)
 let sessStart=0, firstTryOk=0;
+/* what the last finished session actually recited: kept so the end screen still shows his words
+   (and his mistakes) after the session stops, and cleared only when a new session starts or the range changes */
+let endSnap=null;
 
 /* ---------- Madinah mushaf paging (Hafs) ---------- */
 let selMode='sura', curPage=1;
@@ -93,11 +96,14 @@ function buildFlags(){
   return {first,bsm};
 }
 
+function wordsKey(){return words.length?(words[0].sura+':'+words[0].ay+'→'+words[words.length-1].sura+':'+words[words.length-1].ay+'#'+words.length):'none'}
 function load(){
   if(!parts.length){
     parts=resolveParts();
   }
   buildWords();
+  /* a re-render of the same range must not throw away the finished session's reveal */
+  if(endSnap&&endSnap.key!==wordsKey())endSnap=null;
   st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
   firstTryOk=0; sessStart=0;
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
@@ -186,10 +192,13 @@ function render(){
   // group words by ayah
   const groups=[];let cur=null;
   words.forEach((w,i)=>{if(!cur||cur.ay!==w.ay||cur.sura!==w.sura){cur={sura:w.sura,ay:w.ay,items:[]};groups.push(cur)}cur.items.push({w,i})});
+  /* after the session ends the screen keeps showing what he recited, and marks what he missed */
+  const snap=(!running&&!paused&&endSnap&&endSnap.key===wordsKey())?endSnap:null;
   const wordSpan=(w,i)=>{
     let c='w';
     if(i===showErr)c+=' bad';
-    else if(rev[i])c+=' ok';
+    else if(snap&&snap.bad[i])c+=' bad';
+    else if(rev[i]||(snap&&snap.ok[i]))c+=' ok';
     else if(i>=st.pos&&i<tent)c+=' ok';
     else if(testHidden||SET.hide){c+=' hid'}
     if(i===follow)c+=' cur';
@@ -256,7 +265,7 @@ function handleErr(r){
   lastErrIdx=i;
   diagMiss='«'+w.t+'» ← «'+(r.said||(r.kind||'؟'))+'»';try{if(SET.diag)diagUpd()}catch(_){}
   if(!repeat){
-    errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null});
+    errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null,idx:i});
     logMistake(SET.riwaya, w.sura+1, w.ay, w.t, r.kind==='wrong'?r.said:null);
   }
   const k=ayStart(i),j0=i-k;
@@ -608,6 +617,9 @@ function finish(){
   const g=gradeSession(completedAll?words.length:doneN);
   const durSec=sessStart?Math.round((Date.now()-sessStart)/1000):0;
   const p=parts[0];
+  /* the end screen is exactly when he wants to look at what he did: keep the words he recited
+     revealed and his mistakes marked, until a new session or a new range replaces them */
+  endSnap={key:wordsKey(), ok:rev.slice(), bad:(()=>{const b={};errs.forEach(e=>{if(e.idx!==undefined)b[e.idx]=true});return b})()};
   stallStop();
   running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;killRec();stopAudio();setPend(null,true);syncWake();
   showErr=-1;$('errbox').style.display='none';  /* the report lists the mistakes; the box must not linger under it */
@@ -664,6 +676,13 @@ function finish(){
   $('repExtra').innerHTML='<p><b>'+gline+'</b>'+(durSec?' — المدة: '+Math.floor(durSec/60)+' د':'')+'</p>';
   $('rep').style.display='block';
   setMsg(completedAll?(khatma?'ختمت المصحف كله، ما شاء الله، تقبّل الله 🤲':'أتممت '+(selMode==='page'?'صفحة '+arD(curPage):'النطاق')+' ✅ — '+gline):('انتهت الجلسة — '+gline));
+  render();          /* the revealed words and the mistakes stay on screen after the stop */
+  /* and land on what he actually did, not on the top of the range */
+  try{
+    const at=errs.length&&errs[0].idx!==undefined?errs[0].idx:Math.max(0,doneN-1);
+    const anchor=document.querySelectorAll('#text .w')[Math.min(at,words.length-1)];
+    if(anchor&&anchor.scrollIntoView)anchor.scrollIntoView({block:'center'});
+  }catch(_){}
   renderProgress();
 }
 
@@ -691,7 +710,7 @@ function setUI(){
 function startSession(){
   if(paused){resumeSession();return}
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
-  stopAudio();if(!parts.length)load();else load();
+  stopAudio();endSnap=null;if(!parts.length)load();else load();
   resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;syncWake();startRec();
   stallKick();lastTent=st.pos;
   sessStart=Date.now();

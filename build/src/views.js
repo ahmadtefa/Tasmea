@@ -7,7 +7,12 @@ document.querySelectorAll('#tabs button').forEach(b=>{
     document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id===b.dataset.v));
     $('actions').style.display=(b.dataset.v==='view-tasmee')?'':'none';
     if(b.dataset.v!=='view-tasmee')$('errbox').style.display='none';
-    if(e.isTrusted&&b.dataset.v==='view-tasmee'&&!running&&!paused&&sessMode!=='normal'){sessMode='normal';testHidden=false;assistAllowed=true;parts=[];load();setUI();setMsg('')}
+    if(e.isTrusted&&b.dataset.v==='view-tasmee'&&!running&&!paused&&sessMode!=='normal'){
+      sessMode='normal';testHidden=false;assistAllowed=true;
+      /* a finished session keeps its screen: the words he recited stay revealed and his
+         mistakes stay marked when he comes back to the tab */
+      if(!endSnap){parts=[];load();setUI();setMsg('')}
+    }
     if(b.dataset.v==='view-progress')renderProgress();
     if(b.dataset.v==='view-settings')renderSettings();
   };
