@@ -150,3 +150,20 @@ He answered that the message appears while he is still reciting. The old panel h
 - State 2, speech arriving but the expected word not matched: after 20s without a single word advancing (final or interim) the panel says «لم تُطابق بعد «X» — استمع لها، أو تخطَّها، أو تابع القراءة:» — it never claims it did not hear him. The status line carries the same wording and clears as soon as a word matches.
 - The panel updates its wording when the state changes instead of staying on the first one.
 - Checked the matcher's batch handling with a realistic Android stream: plain spelling without tashkeel, 5 tokens per result, the whole ayah in one result, the whole ayah as interim, dropped particles, merged pairs — 5:27 and Fatiha both consume every token of each result (trace 5/10/15/20/24 and 24 in one step), so a batch is not the bottleneck; interim words turn green as they arrive.
+
+## v16.5 → v17.2 / sw tasmee-v17-24 — reliability pass after his second test (Dec 5)
+Recorded here in one block because the log fell behind the pushes; each item was verified with the stub-script suite before pushing.
+- v16.5: re-arm when the recognizer refuses to start; a stuck-busy watchdog (a session that never ends can no longer silence the app); try/catch around `onresult`; an opt-in diagnostics panel; a spelled-muqatta'at guard.
+- v16.6: the diagnostics panel reports its state at boot instead of staying blank.
+- v16.7: the panel gained «آخر تعارض» (the last word that did not match), so a mismatch is visible without guessing.
+- v16.8: `readResults()` reads every result-item shape the Android shim can produce; the first-word warm-up skip is capped at 8 tokens so it can never swallow a real ayah.
+- v16.9: forward anchor — when three consecutive words match, the pointer may jump up to 40 words ahead, so a recognizer that drops a clause recovers instead of dragging. The panel counts tokens.
+- v17.0: stale chunks (results that arrive after the pointer moved past them) are dropped instead of scored; the panel counts them in «متأخر متجاهَل».
+- v17.1: settings rows wrap, so a long reciter label no longer spills outside the card.
+- v17.2: the trend chart scales its y-axis to the session range, adds dots and a «من X٪ إلى Y٪» caption; the browser-only hint line hides when the app runs inside the Android shell.
+
+## Store-readiness package (Dec 5)
+- Android: the workflow builds and signs both APK and AAB with the stable keystore. build-11 → tasmee.aab (47.3 MB), package com.khaled.tasmee.tasmee_app, versionName 1.2.1, versionCode 11; the bridge was fixed (`pauseFor` 20s → 1.2s, `isFinal` per result item).
+- Six store screenshots at a true 1080x1920 (measured from each PNG header), default theme, no diagnostics overlay, no browser-only banner: live recitation, mistake («القويم» for «الْمُسْتَقِيمَ»), session report, progress with 14 recorded sessions, grades + session log, test mode with the text hidden.
+- Captured through a temporary harness page that stubs the speech engine; it was deleted from the published site after capture (commit 95cd818, /shots/ now 404) so nothing test-only stays public.
+- Facts sheet for the listing: `/downloads/tasmea-store-facts.md`. No 1024x500 feature graphic exists yet anywhere in the repo.
