@@ -288,7 +288,7 @@ function onWords(){
 /* ---------- stall guard: a session must never hang ---------- */
 const SIL_MS=window.__STALL_SILENCE||18000, NOPROG_MS=window.__STALL_NOPROG||45000, QUIET_MS=window.__STALL_QUIET||12000, TICK_MS=window.__STALL_TICK||1000;
 let lastAct=0, lastProg=0, lastTent=0, stallRestarts=0, stallTimer=null, prevAllKey='', segsBase=null;
-const STALL_MSG='تابع القراءة من حيث توقفت، أو استمع لهذه الكلمة، أو تخطَّها';
+const STALL_MSG='توقّفنا عند هذه الكلمة — تابع القراءة، أو استمع لها، أو تخطَّها';
 function hideStall(){const b=$('stallbar');if(b)b.style.display='none';const m=$('msg');if(m&&m.textContent===STALL_MSG)m.textContent=''}
 function showStall(){
   if(!running||busy||paused||!st||!words.length)return;
