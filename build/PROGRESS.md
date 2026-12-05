@@ -204,3 +204,11 @@ His diagnostics screenshot showed «آخر ما سمع: —», 0 words, 0 errors
 - Mid-ayah start was a real bug: the opening tolerance swallowed his first eight words one at a time so the forward anchor never had the three tokens it needs, then the ninth word was scored against word 1 (0/1232, false mistake). The tolerance now waits for three tokens first. Mid-ayah start from word 2 and word 6 both clean.
 - Version label: build.py now injects APP_VER (17.10) and APP_CACHE (read from sw.js) into الإعدادات, so the line reads «نسخة 17.10 · tasmee-v17-31». It had been stuck at 17.2, which is why nobody could tell which build he was on.
 - Grey placeholders at 0 words are the «إخفاء النص» default, not a state bug.
+
+## v17.11 / sw tasmee-v17-32 — the APK's mic: it is the native bridge, not the page (Dec 5, 19:05)
+His 19:01 screenshot on the new build: «الميكروفون: يستمع — محاولة 1», «محاولات بلا نتيجة: 0», nothing heard, nothing ended.
+- The APK never uses WebView's speech (WebView has no Web Speech API). `android_app/lib/shim.dart` replaces `webkitSpeechRecognition` with a bridge to Android's recognizer via `speech_to_text`; `tool/patch_manifest.py` adds RECORD_AUDIO and the RecognitionService `<queries>` entry; `onPermissionRequest` is implemented. The shell is wired correctly.
+- The shim fires `onstart` locally without waiting for native, forwards results only when native returns words, and forwards only a few error codes. `main.dart` restarts the native listen 150 ms after Android reports the session ended, and on error_no_match/error_speech_timeout. So the native recognizer starts, hears nothing, and is restarted every 150 ms: that is the blip tone, and the page never sees a result, an end, or an error.
+- Consequence: the 17.10 page-side backoff never engages inside the app, because the shim never fires onend.
+- Shipped page-side: an 8 s no-result watchdog that replaces «يسمعك الآن» with «لم يصل أي صوت من الميكروفون…» and records «لا نتيجة منذ ٨ ثوانٍ» in التشخيص. Version line «نسخة 17.11 · tasmee-v17-32».
+- Next step belongs to the shell (backoff + forwarding status/errors), which needs a rebuild — still on hold. Alternative: ship as a TWA so the app runs in Chrome, or add an «افتح في Chrome» escape hatch.
