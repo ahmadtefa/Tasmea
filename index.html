@@ -1200,7 +1200,10 @@ function startRec(){
     /* the recognizer ended without hearing anything: restarting it instantly made the phone blip
        over and over (he called it a continuous tone). Back off, then stop and say so. */
     recEmptyN++;
-    if(recEmptyN>=6){micNote='توقف بعد '+recEmptyN+' محاولات بلا صوت';setMsg('لم أسمعك — تأكد من الميكروفون ثم اضغط «متابعة»');pauseSession();try{if(SET.diag)diagUpd()}catch(_){}return}
+    /* giving up after six silent segments ended sessions he was still reciting in. Keep trying at a
+       slow cadence and tell him plainly; stop only when it is clearly the microphone, not a pause. */
+    if(recEmptyN>=20){micNote='توقف بعد '+recEmptyN+' محاولة بلا صوت';setMsg('لم أسمعك — تأكد من الميكروفون ثم اضغط «متابعة»');pauseSession();try{if(SET.diag)diagUpd()}catch(_){}return}
+    if(recEmptyN===6)setMsg('لم يصل صوت منذ قليل — ما زلت أحاول، تابع القراءة');
     const d=Math.min(4000,400*Math.pow(2,recEmptyN-1));
     micNote+=' — إعادة بعد '+Math.round(d/100)+' ث';
     setTimeout(()=>{if(running&&!busy&&rec===r){softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){if(rec===r)rec=null;setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}}},d);
@@ -2007,10 +2010,21 @@ window.__tasmeeLocaleNote=function(info){const el=$('dgLoc');if(!el)return;
 window.__tasmeeLvlNote=function(db){const el=$('dgLvl');if(el)el.textContent=(db===null||db===undefined?'—':String(db))};
 function shellCall(name,arg){try{return window.flutter_inappwebview&&window.flutter_inappwebview.callHandler(name,arg)}catch(_){return null}}
 function showOpenChrome(on){const b=$('openChrome');if(b)b.style.display=on?'block':'none'}
+let stallRearms=0;
 window.__tasmeeStalled=function(){
   window.__tasmeeNativeNote('توقف الغلاف بعد ٦ محاولات بلا صوت');
-  setMsg('الميكروفون لا يصل منه صوت داخل التطبيق — افتحه في Chrome وتابع');
+  setMsg('لم يصل صوت — أعيد تشغيل الميكروفون');
   showOpenChrome(true);
+  /* the shell gives up after six silent segments; the page re-arms it instead of leaving him
+     with a dead session, a few times, and then points at Chrome */
+  if(stallRearms<6){
+    stallRearms++;
+    setTimeout(()=>{
+      if(!running)return;
+      try{killRec()}catch(_){}
+      setTimeout(()=>{if(running&&!busy){try{startRec()}catch(_){}}},400);
+    },2000);
+  } else setMsg('الميكروفون لا يصل منه صوت داخل التطبيق — افتحه في Chrome وتابع');
 };
 (function(){
   const b=$('openChrome');

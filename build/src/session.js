@@ -498,7 +498,10 @@ function startRec(){
     /* the recognizer ended without hearing anything: restarting it instantly made the phone blip
        over and over (he called it a continuous tone). Back off, then stop and say so. */
     recEmptyN++;
-    if(recEmptyN>=6){micNote='توقف بعد '+recEmptyN+' محاولات بلا صوت';setMsg('لم أسمعك — تأكد من الميكروفون ثم اضغط «متابعة»');pauseSession();try{if(SET.diag)diagUpd()}catch(_){}return}
+    /* giving up after six silent segments ended sessions he was still reciting in. Keep trying at a
+       slow cadence and tell him plainly; stop only when it is clearly the microphone, not a pause. */
+    if(recEmptyN>=20){micNote='توقف بعد '+recEmptyN+' محاولة بلا صوت';setMsg('لم أسمعك — تأكد من الميكروفون ثم اضغط «متابعة»');pauseSession();try{if(SET.diag)diagUpd()}catch(_){}return}
+    if(recEmptyN===6)setMsg('لم يصل صوت منذ قليل — ما زلت أحاول، تابع القراءة');
     const d=Math.min(4000,400*Math.pow(2,recEmptyN-1));
     micNote+=' — إعادة بعد '+Math.round(d/100)+' ث';
     setTimeout(()=>{if(running&&!busy&&rec===r){softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){if(rec===r)rec=null;setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}}},d);

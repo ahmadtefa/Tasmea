@@ -462,10 +462,21 @@ window.__tasmeeLocaleNote=function(info){const el=$('dgLoc');if(!el)return;
 window.__tasmeeLvlNote=function(db){const el=$('dgLvl');if(el)el.textContent=(db===null||db===undefined?'—':String(db))};
 function shellCall(name,arg){try{return window.flutter_inappwebview&&window.flutter_inappwebview.callHandler(name,arg)}catch(_){return null}}
 function showOpenChrome(on){const b=$('openChrome');if(b)b.style.display=on?'block':'none'}
+let stallRearms=0;
 window.__tasmeeStalled=function(){
   window.__tasmeeNativeNote('توقف الغلاف بعد ٦ محاولات بلا صوت');
-  setMsg('الميكروفون لا يصل منه صوت داخل التطبيق — افتحه في Chrome وتابع');
+  setMsg('لم يصل صوت — أعيد تشغيل الميكروفون');
   showOpenChrome(true);
+  /* the shell gives up after six silent segments; the page re-arms it instead of leaving him
+     with a dead session, a few times, and then points at Chrome */
+  if(stallRearms<6){
+    stallRearms++;
+    setTimeout(()=>{
+      if(!running)return;
+      try{killRec()}catch(_){}
+      setTimeout(()=>{if(running&&!busy){try{startRec()}catch(_){}}},400);
+    },2000);
+  } else setMsg('الميكروفون لا يصل منه صوت داخل التطبيق — افتحه في Chrome وتابع');
 };
 (function(){
   const b=$('openChrome');
