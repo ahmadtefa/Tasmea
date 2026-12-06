@@ -222,3 +222,23 @@ His 19:01 screenshot on the new build: «الميكروفون: يستمع — م
 Khaled recited nine words of حزب ١٢ and the app reported «1232/1232 (100٪) — ممتاز» next to a header reading 9/1232.
 - gradeSession() scored total=words.length (the whole range) and subtracted mistakes, so progress never entered the result. Now total is the words actually reached; an early end says «أوقفت الجلسة عند 9 من 1232 كلمة — أخطأت في 0. لا نسبة لأن النطاق لم يكتمل.» with no percentage and no grade. 100٪ can only appear when the whole range was matched.
 - Completed sessions unchanged: الفاتحة suite 29/29 in the five passing variants; the dropped-word case still stops as designed.
+
+## v17.14 + shell 1.2.3 (13) — every listen was killed 1.2 s in (Dec 5, 22:22)
+Build-12's shell started, reported 'listening', and never produced a word.
+- Root cause, from speech_to_text 7.0.0's own source: `pauseFor` is not an Android endpointer setting. It is a Dart timer of `min(listenFor, pauseFor)` armed at `listen()` (lib/speech_to_text.dart:529-534) and `_stopOnPauseOrListen` stops when `now - _lastSpeechEventAt >= pauseFor` (542-557), where `_lastSpeechEventAt` starts at listen time and only moves when a result arrives. We passed 1200 ms, so every session was stopped 1.2 s after starting, before Google's recognizer returned its first partial. Chrome was unaffected because Chrome's recognizer has no such timer.
+- Also: the plugin calls `notifyListening(true)` immediately after posting `startListening` (SpeechToTextPlugin.kt:283-286) and `onReadyForSpeech` is empty, so «الغلاف: listening» never meant Android was ready.
+- Fix: pauseFor 8000; chosen locale + the device's Arabic locales in التشخيص; the raw native error code on its own row so a restart's 'listening' cannot hide it; live sound-level row. pubspec 1.2.3+13, workflow APP_BUILD 13, tag build-13.
+- build-13 published: https://github.com/khaledabdelsame84-create/Tasmea/releases/tag/build-13 — tasmee.apk 45,896,151 B, tasmee.aab 47,384,026 B, tasmee-setup.exe 403,207 B, versionName 1.2.3 / versionCode 13. Khaled confirmed: «المايك اشتغل مظبوط والآيات بتتكلم بتتحرك معايا».
+
+## v17.15 / sw tasmee-v17-36 — the end screen keeps what he recited (Dec 5, 22:56)
+- The reveal was not wiped by finish(); it was wiped by the range reload that happens on returning to the تسميع tab, which rebuilt the range hidden and scrolled to its top.
+- A finished session keeps a snapshot (recited words + mistake indices); the tab-return path no longer rebuilds while a session is on screen; the view scrolls to his first mistake.
+
+## v17.17 / sw tasmee-v17-38 — scroll-back, lag, the shaikh state, and a version label he can find (Dec 6, 20:45)
+His voice note: slow reveal, stalls mid-recitation, stuck in «الشيخ يتكلم», and scrolling back to the first ayahs wipes what he recited.
+- Scroll-back: the snapshot was keyed to the range, so any rebuild threw it away. The reveal is now keyed to the word itself (`sura:ayah:position`), and a finished session restores its whole screen after a re-render — counter, mistake count, result line, report. A different range still starts clean.
+- Lag: every partial rebuilt all 1232 word spans. Now `paint()` diffs class names on the existing spans, and an identical interim transcript returns before the match pass. Measured in the jsdom harness: 55 ms → 5 ms per partial for a full hizb, 0 ms for a repeat.
+- «الشيخ يتكلم» could become permanent: while `busy` is true every recognised word is dropped, and a clip that never plays and never ends keeps busy true forever (the existing 12 s reset only ran when there was no audio element). An audio element whose `currentTime` is not advancing is now killed, and the session is back listening in ~6 s with «صوت الشيخ لم يبدأ — عدت للاستماع». Clip deaf window: 1.4 s when it plays, 4.2 s when it stalls (was 25 s).
+- Stalls: the page ended the session after six silent segments, and the shell's own give-up (stalled()) was obeyed. Now twenty, with «لم يصل صوت منذ قليل — ما زلت أحاول، تابع القراءة», and the page re-arms the shell's recognizer instead of leaving a dead session.
+- Version: it was the last line of الإعدادات, below البيانات. Now the first card: «نسخة الصفحة 17.17 · v17-38» and «نسخة الغلاف» on their own rows.
+- Not tested on a phone. Whether the native recognizer itself returns nothing for stretches on his device is still open; new rows «إعادات الميكروفون» and «يستمع — محاولة N — بلا نتائج N ث» answer it in one screenshot.
