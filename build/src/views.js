@@ -11,7 +11,7 @@ document.querySelectorAll('#tabs button').forEach(b=>{
       sessMode='normal';testHidden=false;assistAllowed=true;
       /* a finished session keeps its screen: the words he recited stay revealed and his
          mistakes stay marked when he comes back to the tab */
-      if(!endSnap){parts=[];load();setUI();setMsg('')}
+      if(!ended){parts=[];load();setUI();setMsg('')}
     }
     if(b.dataset.v==='view-progress')renderProgress();
     if(b.dataset.v==='view-settings')renderSettings();
@@ -114,6 +114,13 @@ function renderSettings(){
   $('setBsm').checked=!!SET.bsmRec;
   applyTheme();applyFont();
   renderDlList();
+  /* the version he is told to check must be readable at the top of this sheet, not hunted for at the bottom */
+  const vp=$('verPage'),vs=$('verShell'),vh=$('verHint');
+  if(vp)vp.textContent=APP_VER+' · '+APP_CACHE.replace('tasmee-','');
+  if(vs)vs.textContent=window.__tasmeeShellVer||'—';
+  if(vh)vh.textContent=window.__tasmeeApp
+    ? 'لو نسخة الغلاف قديمة، ثبّت أحدث APK. الصفحة تتحدث وحدها.'
+    : 'تعمل الآن في المتصفح، لا داخل التطبيق — لذلك لا توجد نسخة غلاف.';
   $('verLine').textContent='تسميع — نسخة '+APP_VER+' · '+APP_CACHE+(window.__tasmeeShellVer?(' · غلاف '+window.__tasmeeShellVer):'')+' — يقارن الكلمات فقط ولا يتحقق من التجويد؛ راجع شيخًا لإتقان الأداء.';
 }
 $('setHide').onchange=e=>{SET.hide=e.target.checked;saveSet();render()};

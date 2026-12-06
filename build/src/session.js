@@ -18,9 +18,14 @@ let testHidden=false;        // text fully hidden (test/final)
 let assistAllowed=true;      // listen buttons allowed (false in final test)
 let wordTimes=[];            // commit timestamps per word idx (tajweed prototype)
 let sessStart=0, firstTryOk=0;
-/* what the last finished session actually recited: kept so the end screen still shows his words
-   (and his mistakes) after the session stops, and cleared only when a new session starts or the range changes */
-let endSnap=null;
+/* what this session actually recited, keyed by the word itself (sura:ayah:position) instead of by
+   an array index, so it survives any re-render, page move, tab switch or rebuild of the range:
+   1 = recited, 2 = mistake. Cleared only when a new session starts. */
+let sessMap=Object.create(null);
+let lastRangeKey='';
+let ended=false;                 /* a session finished and its screen is on display */
+function wid(w){return w?(w.sura+':'+w.ay+':'+(w.j||0)):'?'}
+function markWord(w,v){if(w)sessMap[wid(w)]=v}
 
 /* ---------- Madinah mushaf paging (Hafs) ---------- */
 let selMode='sura', curPage=1;
@@ -79,11 +84,13 @@ function buildWords(){
     const from=Math.max(1,p.from), to=Math.min(s.a.length,p.to);
     // basmala opening a surah — never Al-Fatiha (it is ayah 1) and never At-Tawbah (none exists)
     if(SET.bsmRec && from===1 && p.sura!==0 && p.sura!==8){
-      basmalaText().split(' ').filter(Boolean).forEach(w=>{ const n=norm(w); if(n) words.push({t:w,n,ay:0,sura:p.sura,bsm:true}); });
+      let jb=0;
+      basmalaText().split(' ').filter(Boolean).forEach(w=>{ const n=norm(w); if(n) words.push({t:w,n,ay:0,sura:p.sura,bsm:true,j:jb++}); });
     }
     for(let i=from;i<=to;i++){
       const txt = s.a[i-1]; if(!txt) continue;
-      txt.split(' ').filter(Boolean).forEach(w=>{ const n=norm(w); if(n) words.push({t:w,n,ay:i,sura:p.sura}); });
+      let j=0;
+      txt.split(' ').filter(Boolean).forEach(w=>{ const n=norm(w); if(n) words.push({t:w,n,ay:i,sura:p.sura,j:j++}); });
     }
   }
 }
@@ -102,8 +109,9 @@ function load(){
     parts=resolveParts();
   }
   buildWords();
-  /* a re-render of the same range must not throw away the finished session's reveal */
-  if(endSnap&&endSnap.key!==wordsKey())endSnap=null;
+  /* a different range is a different session: what he recited before must not sit on new words.
+     The same range re-rendered (tab return, a re-layout) keeps it. */
+  {const rk=wordsKey();if(rk!==lastRangeKey){sessMap=Object.create(null);lastRangeKey=rk}}
   st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
   firstTryOk=0; sessStart=0;
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
@@ -131,6 +139,7 @@ function diagUpd(){
  const dmi=$('dgMic');if(dmi)dmi.textContent=micNote||'—';
  const dem=$('dgEmpty');if(dem)dem.textContent=String(recEmptyN);
  const ds=$('dgStale');if(ds)ds.textContent=String(diagStale);
+ const drb=$('dgReb');if(drb)drb.textContent=micRebuildNote||'لا يوجد';
  const dm=$('dgMiss');if(dm)dm.textContent=diagMiss||'لا يوجد';
 }
 
@@ -148,12 +157,13 @@ function updStrip(){
   const segsEl=$('strip').children;
   let lastAy=null;
   const ayState={};
-  words.forEach((w,i)=>{
-    const k=w.sura+':'+w.ay;
-    const a=ayState[k]||(ayState[k]={done:true,err:false});
+  const errKeys={};
+  for(let e=0;e<errCount.length;e++)errKeys[errCount[e].sura+':'+errCount[e].ay]=1;
+  for(let i=0;i<words.length;i++){
+    const w=words[i],k=w.sura+':'+w.ay;
+    const a=ayState[k]||(ayState[k]={done:true,err:!!errKeys[k]});
     if(!rev[i] && i>=st.pos) a.done=false;
-    if(errCount.some(e=>e.sura===w.sura&&e.ay===w.ay)) a.err=true;
-  });
+  }
   for(const seg of segsEl){
     const a=ayState[seg.dataset.k]; if(!a) continue;
     seg.classList.toggle('done', a.done && (running||busy||paused||st.pos>=words.length));
@@ -179,11 +189,44 @@ function updStats(){
     : (scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''));
 }
 
+/* one word's classes: the live session state plus what this session already recited */
+function wordClass(i,showE,follow){
+  const w=words[i];
+  const mk=w?sessMap[wid(w)]:0;
+  let c='w';
+  if(i===showE)c+=' bad';
+  else if(mk===2&&!rev[i])c+=' bad';
+  else if(rev[i]||mk===1)c+=' ok';
+  else if(i>=st.pos&&i<tent)c+=' ok';
+  else if(testHidden||SET.hide){c+=' hid'}
+  if(i===follow)c+=' cur';
+  return c;
+}
+function followIdx(){return (running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1}
+let wEls=null,wCls=null,wShow=null;
+function scrollFollow(follow){
+  const sc=$('view-tasmee');
+  if(follow<0||!sc||!wEls||!wEls[follow]||!wEls[follow].getBoundingClientRect)return;
+  const el=wEls[follow],er=el.getBoundingClientRect(),sr=sc.getBoundingClientRect();
+  if(er.top<sr.top+40||er.bottom>sr.bottom-160){sc.scrollTop+=er.top-sr.top-sc.clientHeight*0.3}
+}
+/* repaint only: the spans already exist, so a partial result touches a handful of class names
+   instead of rebuilding every word of the range (a hizb is 1232 words) */
+function paint(){
+  if(!wEls||wEls.length!==words.length||wShow!==showErr){render();return}
+  const follow=followIdx();
+  for(let i=0;i<wEls.length;i++){
+    const c=wordClass(i,showErr,follow);
+    if(wCls[i]!==c){wCls[i]=c;wEls[i].className=c}
+  }
+  scrollFollow(follow);
+  updStrip();
+}
 function render(){
   /* the written correction stays only while it is still the word he is on */
   if(showErr>=0&&st&&st.pos>showErr){showErr=-1;const _eb=$('errbox');if(_eb)_eb.style.display='none'}
   let html='';
-  const follow=(running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1;
+  const follow=followIdx();
   const pageMode=(selMode==='page'&&SET.riwaya==='hafs');
   const pg=pageMode?PG.pages[curPage-1]:null;
   const rubSet={},newS={};
@@ -192,18 +235,7 @@ function render(){
   // group words by ayah
   const groups=[];let cur=null;
   words.forEach((w,i)=>{if(!cur||cur.ay!==w.ay||cur.sura!==w.sura){cur={sura:w.sura,ay:w.ay,items:[]};groups.push(cur)}cur.items.push({w,i})});
-  /* after the session ends the screen keeps showing what he recited, and marks what he missed */
-  const snap=(!running&&!paused&&endSnap&&endSnap.key===wordsKey())?endSnap:null;
-  const wordSpan=(w,i)=>{
-    let c='w';
-    if(i===showErr)c+=' bad';
-    else if(snap&&snap.bad[i])c+=' bad';
-    else if(rev[i]||(snap&&snap.ok[i]))c+=' ok';
-    else if(i>=st.pos&&i<tent)c+=' ok';
-    else if(testHidden||SET.hide){c+=' hid'}
-    if(i===follow)c+=' cur';
-    return '<span class="'+c+'">'+w.t+'</span> ';
-  };
+  const wordSpan=(w,i)=>'<span class="'+wordClass(i,showErr,follow)+'">'+w.t+'</span> ';
   let prevSura=-1;
   groups.forEach(g=>{
     const s1=g.sura+1;
@@ -224,17 +256,16 @@ function render(){
   });
   if(pg)html+='<div class="pfoot">— '+arD(curPage)+' —</div>';
   $('text').innerHTML=html;
-  const sc=$('view-tasmee'),el=document.querySelector('#text .cur');
-  if(el&&(running||busy||paused)){
-    const er=el.getBoundingClientRect(),sr=sc.getBoundingClientRect();
-    if(er.top<sr.top+40||er.bottom>sr.bottom-160){sc.scrollTop+=er.top-sr.top-sc.clientHeight*0.3}
-  }
+  wEls=[].slice.call(document.querySelectorAll('#text .w'));
+  wCls=wEls.map(e=>e.className);
+  wShow=showErr;
+  scrollFollow(follow);
   updStrip();
 }
 
-function resetSpeech(){segs=[];segsBase=null;st.cur=0;tent=st.pos;clearTimeout(errTimer);errTimer=null}
+function resetSpeech(){segs=[];segsBase=null;st.cur=0;tent=st.pos;prevAllKey='';prevCur=-1;clearTimeout(errTimer);errTimer=null}
 /* soft reset for recognizer restarts: keep the consumed pointer st.cur and hand the old transcript to the new recognizer session, so the word index only ever advances */
-function softResetSpeech(){if(segs.length)segsBase=segs.slice();segs=[];tent=st.pos;clearTimeout(errTimer);errTimer=null}
+function softResetSpeech(){if(segs.length)segsBase=segs.slice();segs=[];tent=st.pos;prevAllKey='';prevCur=-1;clearTimeout(errTimer);errTimer=null}
 function mergeSegs(base,fresh){
   if(!base||!base.length)return fresh;
   if(!fresh.length)return base;
@@ -259,7 +290,7 @@ function errBox(w, said, kind){
 let errAudioTok=0;
 function handleErr(r){
   busy=true;killRec();stopAudio();
-  const i=r.idx,w=words[i];showErr=i;
+  const i=r.idx,w=words[i];showErr=i;markWord(w,2);
   /* the same word is still pending: never sound it twice, never count it twice */
   const repeat=(i===lastErrIdx&&!rev[i]);
   lastErrIdx=i;
@@ -279,14 +310,14 @@ function handleErr(r){
   if(!autoPlay){
     setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
     setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح');
-    resetSpeech();resumeMic(1000);return;
+    resetSpeech();resumeMic(250);return;
   }
   if(repeat){
     /* he is still on the same word: keep the correction on screen and re-arm «من الكلمة»,
        but stay silent until he actually says it or moves past it */
     setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
     setMsg('قل «'+w.t+'» — أو اضغط «من الكلمة» لتسمعها');
-    resetSpeech();resumeMic(900);return;
+    resetSpeech();resumeMic(250);return;
   }
   /* the written correction must never depend on the shaikh clip playing: if the audio is
      missing, blocked or fails, the box stays and «من الكلمة» is offered instead of vanishing */
@@ -304,7 +335,7 @@ function handleErr(r){
       setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
       setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح');
     }
-    resetSpeech();resumeMic(700);
+    resetSpeech();resumeMic(120);
   };
   /* a clip that never starts must not leave the session deaf or the box half-promising audio */
   const checkAudio=(tok)=>{
@@ -313,7 +344,9 @@ function handleErr(r){
     try{stopAudio()}catch(_){}
     afterAudio(false);
   };
-  guard=setTimeout(()=>checkAudio(myTok),6000);
+  /* the correction clip is the only deaf window in the session: keep it short and come back fast */
+  guard=setTimeout(()=>checkAudio(myTok),2500);
+  setTimeout(()=>{if(myTok!==errAudioTok)return;if(aud){try{stopAudio()}catch(_){};afterAudio(true)}},4000);
   if(okT){
     setMsg('توقفت عند كلمة «'+w.t+'» في '+wHere(w)+'، استمع ثم تابع');
     playOneAyah(w.sura,w.ay,afterAudio,Math.max(0,tm[j0]-120));
@@ -338,6 +371,7 @@ function onWords(){
    if(bs>=0.92&&bi>=0&&bi<st.pos-2){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}return}
   }
   const posB=st.pos;
+  let newFin=0;for(const t of all){if(!t.fin)break;newFin++}
   // recognizer revised its earlier tokens: resync the consumed pointer instead of waiting on tokens that will never come again
   const allKey=all.map(t=>t.c[0]).join('\u0001');
   if(st.cur>0&&prevAllKey){
@@ -346,17 +380,22 @@ function onWords(){
     for(let i=0;i<st.cur&&i<prev.length&&!changed;i++)if(prev[i]!==all[i].c[0])changed=true;
     if(changed){st.cur=0;tent=st.pos}
   }
-  prevAllKey=allKey;const finToks=[];for(const t of all){if(!t.fin)break;finToks.push(t)}
+  /* the recognizer re-delivers the same interim transcript several times a second. Nothing can
+     change when the tokens and the consumed pointer are identical, and re-running the whole match
+     pass over a long transcript for an identical partial is what made the reveal lag his voice. */
+  if(allKey===prevAllKey&&st.cur===prevCur&&!newFin){return}
+  prevAllKey=allKey;prevCur=st.cur;
+  const finToks=[];for(const t of all){if(!t.fin)break;finToks.push(t)}
   const hasInterim=all.length>finToks.length;
   const evs=step(st,finToks,!hasInterim);
-  for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
+  for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;markWord(words[ev.idx],1);if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
   if(st.pos>posB){lastProg=Date.now();stallRestarts=0;hideStall()}
   if(showErr>=0&&rev[showErr]){showErr=-1;setPend(null)}
   if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
   const sim2=clone(st);const ev2=step(sim2,all,false);
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
   if(tent>lastTent){lastTent=tent;lastProg=Date.now();stallRestarts=0;hideStall()}
-  render();
+  paint();
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
   if(SET.diag)diagUpd();
   if(st.pos>=words.length){finish();return}
@@ -366,7 +405,7 @@ function onWords(){
 
 /* ---------- stall guard: a session must never hang ---------- */
 const SIL_MS=window.__STALL_SILENCE||18000, NOPROG_MS=window.__STALL_NOPROG||20000, QUIET_MS=window.__STALL_QUIET||12000, TICK_MS=window.__STALL_TICK||1000;
-let lastAct=0, lastProg=0, lastTent=0, stallRestarts=0, stallTimer=null, prevAllKey='', segsBase=null, stallKind=null, stallMsg='';
+let lastAct=0, lastProg=0, lastTent=0, stallRestarts=0, stallTimer=null, prevAllKey='', prevCur=-1, segsBase=null, stallKind=null, stallMsg='';
 function hideStall(){const b=$('stallbar');if(b)b.style.display='none';const m=$('msg');if(m&&stallMsg&&m.textContent===stallMsg)m.textContent='';stallKind=null;stallMsg=''}
 function showStall(kind){
   if(!running||busy||paused||!st||!words.length)return;
@@ -432,17 +471,17 @@ function readResults(e){
 /* ---------- recognition lifecycle (from v15) ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recSeq=0, recErrN=0, resumeSeq=0;
-let micNote='—',recEmptyN=0,recStarts=0;
+let micNote='—',recEmptyN=0,recStarts=0,lastResultAt=0,recStallN=0,micRebuildNote='';
 function killRec(){recSeq++;if(rec){const o=rec;rec=null;try{o.onend=null;o.onresult=null;o.onerror=null;o.abort()}catch(_){}}}
 function startRec(){
   killRec();const my=recSeq;const r=new SR();rec=r;r._base=segsBase;segsBase=null;
-  recStarts++;let gotResult=false;micNote='يستمع — محاولة '+recStarts;
+  recStarts++;let gotResult=false;lastResultAt=Date.now();micNote='يستمع — محاولة '+recStarts;
   /* the shim in the Android shell can start and then never answer: after 8s with no result at all,
      say so instead of claiming «يسمعك الآن» forever */
   setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';setMsg('لم يصل أي صوت من الميكروفون — تأكد من السماح للميكروفون');try{if(SET.diag)diagUpd()}catch(_){}
     try{if(window.__tasmeeApp)showOpenChrome(true)}catch(_){}}},8000);
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
-  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;lastAct=Date.now();
+  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();
    try{
     const fresh=readResults(e);
     diagN=fresh.reduce((n,r)=>n+((r.alts[0]||[]).length),0);diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
@@ -619,7 +658,7 @@ function finish(){
   const p=parts[0];
   /* the end screen is exactly when he wants to look at what he did: keep the words he recited
      revealed and his mistakes marked, until a new session or a new range replaces them */
-  endSnap={key:wordsKey(), ok:rev.slice(), bad:(()=>{const b={};errs.forEach(e=>{if(e.idx!==undefined)b[e.idx]=true});return b})()};
+  ended=true;
   stallStop();
   running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;killRec();stopAudio();setPend(null,true);syncWake();
   showErr=-1;$('errbox').style.display='none';  /* the report lists the mistakes; the box must not linger under it */
@@ -710,7 +749,7 @@ function setUI(){
 function startSession(){
   if(paused){resumeSession();return}
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
-  stopAudio();endSnap=null;if(!parts.length)load();else load();
+  stopAudio();sessMap=Object.create(null);ended=false;if(!parts.length)load();else load();
   resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;syncWake();startRec();
   stallKick();lastTent=st.pos;
   sessStart=Date.now();
@@ -762,14 +801,42 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('pagehide',()=>{if(running)pauseSession();else if(paused)saveState()});
 window.addEventListener('pageshow',e=>{if(!e.persisted)return;if(running)pauseSession()});
 document.addEventListener('freeze',()=>{if(running)pauseSession();else if(paused)saveState()});
-let busyAt=0;
+let busyAt=0,audStuck=0,audCt=-1;
 setInterval(()=>{
   if(!running)return;
   if(needWake()&&wakeState==='none'&&document.visibilityState==='visible')acquireWake();
-  /* the session says it is listening: make sure a recognizer really is armed */
-  if(!busy&&!rec){lastAct=Date.now();try{startRec()}catch(_){}return}
+  /* the session says it is listening: make sure a recognizer really is armed, and that it
+     is actually answering. A recognizer that sits armed and never returns a word is rebuilt,
+     instead of leaving the app claiming «يسمعك الآن» while nothing arrives. */
+  if(!busy&&!paused){
+    const quiet=lastResultAt?Date.now()-lastResultAt:0;
+    if(!rec){lastAct=Date.now();try{startRec()}catch(_){}}
+    else if(quiet>12000){
+      recStallN++;
+      micNote='لا نتيجة منذ '+Math.round(quiet/1000)+' ث — إعادة تشغيل الميكروفون';
+      micRebuildNote='×'+recStallN+' — آخرها بعد '+Math.round(quiet/1000)+' ث بلا نتيجة';
+      if(recStallN>=3){showOpenChrome(true);setMsg('خدمة التعرف لا تُجيب — جرّب «افتح في Chrome» أو أعد تشغيل البرنامج')}
+      try{if(SET.diag)diagUpd()}catch(_){}
+      try{killRec()}catch(_){}
+      try{startRec()}catch(_){}
+    } else if(quiet>4000){
+      micNote='يستمع — محاولة '+recStarts+' — بلا نتائج '+Math.round(quiet/1000)+' ث';
+      try{if(SET.diag)diagUpd()}catch(_){}
+    }
+  }
   if(SET.diag)diagUpd();
   /* and make sure a stuck busy state (audio that never ended, a cancelled mic resume) cannot silence the session */
   if(busy&&!aud){if(!busyAt)busyAt=Date.now();else if(Date.now()-busyAt>12000){busyAt=0;busy=false;lastAct=Date.now();lastProg=Date.now();try{startRec()}catch(_){}}}
   else busyAt=0;
-},5000);
+  /* «الشيخ يتكلم» must never become a state the app cannot leave: an audio element that is
+     not playing and not advancing is dead, however long it claims to be playing. While it sits
+     there, busy stays true and every recognised word is dropped — the app says it is listening
+     and hears nothing. */
+  if(busy&&aud){
+    const ct=(typeof aud.currentTime==='number')?aud.currentTime:-1;
+    if(aud.paused||aud.ended){audStuck=0}
+    else if(ct<0||ct===audCt){audStuck++;if(audStuck>=2){audStuck=0;try{stopAudio()}catch(_){};busy=false;busyAt=0;lastAct=Date.now();lastProg=Date.now();if(running){resetSpeech();resumeMic(120)}setMsg('صوت الشيخ لم يبدأ — عدت للاستماع')}}
+    else audStuck=0;
+    audCt=ct;
+  } else {audStuck=0;audCt=-1}
+},2500);
