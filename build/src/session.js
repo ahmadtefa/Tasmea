@@ -485,9 +485,10 @@ function killRec(){recSeq++;if(rec){const o=rec;rec=null;try{o.onend=null;o.onre
 function startRec(){
   killRec();const my=recSeq;const r=new SR();rec=r;r._base=segsBase;segsBase=null;
   recStarts++;let gotResult=false;lastResultAt=Date.now();micNote='يستمع — محاولة '+recStarts;
+  if(recStallN>=3)recStallN=0;   /* a deliberate new attempt starts the count over */
   /* the shim in the Android shell can start and then never answer: after 8s with no result at all,
      say so instead of claiming «يسمعك الآن» forever */
-  setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';setMsg('لم يصل أي صوت من الميكروفون — تأكد من السماح للميكروفون');try{if(SET.diag)diagUpd()}catch(_){}
+  setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';if(recStallN<3)setMsg('لم يصل أي صوت من الميكروفون — تأكد من السماح للميكروفون');try{if(SET.diag)diagUpd()}catch(_){}
     try{if(window.__tasmeeApp)showOpenChrome(true)}catch(_){}}},8000);
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();
@@ -620,7 +621,7 @@ function resumeSession(){
   if(!paused)return;
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
   const wasOffer=restoreOffer;
-  paused=false;running=true;busy=false;restoreOffer=false;
+  paused=false;running=true;busy=false;restoreOffer=false;recStallN=0;
   stopAudio();syncWake();softResetSpeech();startRec();savedPos=st.pos;
   stallKick();
   const w=curWord();
@@ -763,7 +764,7 @@ function startSession(){
   if(paused){resumeSession();return}
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
   stopAudio();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
-  resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;syncWake();startRec();
+  resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();startRec();
   stallKick();lastTent=st.pos;
   sessStart=Date.now();
   setMsg(sessMode==='test'||sessMode==='final'?'ابدأ القراءة من حفظك…':'ابدأ التلاوة…');
@@ -828,8 +829,21 @@ setInterval(()=>{
       recStallN++;
       micNote='لا نتيجة منذ '+Math.round(quiet/1000)+' ث — إعادة تشغيل الميكروفون';
       micRebuildNote='×'+recStallN+' — آخرها بعد '+Math.round(quiet/1000)+' ث بلا نتيجة';
-      if(recStallN>=3){showOpenChrome(true);setMsg('خدمة التعرف لا تُجيب — جرّب «افتح في Chrome» أو أعد تشغيل البرنامج')}
       try{if(SET.diag)diagUpd()}catch(_){}
+      /* A recognizer that has been reopened three times and has never answered once is not
+         coming back by itself. Each reopen is a native listen, and on his phone that is a
+         microphone-open tone in his ear, over and over, with nothing behind it. Stop
+         reopening the microphone and hand him two ways out instead. */
+      if(recStallN>=3){
+        try{killRec()}catch(_){}
+        rec=null;
+        micNote='الميكروفون لا يستجيب — توقفت المحاولات';
+        try{if(SET.diag)diagUpd()}catch(_){}
+        pauseSession();
+        setMsg('الميكروفون لا يستجيب — اضغط «متابعة» للمحاولة مرة أخرى، أو «افتح في Chrome»');
+        showOpenChrome(true);
+        return;
+      }
       try{killRec()}catch(_){}
       try{startRec()}catch(_){}
     } else if(quiet>4000){
