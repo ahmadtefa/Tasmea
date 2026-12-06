@@ -725,6 +725,8 @@ let sessStart=0, firstTryOk=0;
    1 = recited, 2 = mistake. Cleared only when a new session starts. */
 let sessMap=Object.create(null);
 let lastRangeKey='';
+/* the finished session's own screen: a re-render must show it again, counter included */
+let endPos=0,endReport='',endExtra='',endMsg='',endErrs=[];
 let ended=false;                 /* a session finished and its screen is on display */
 function wid(w){return w?(w.sura+':'+w.ay+':'+(w.j||0)):'?'}
 function markWord(w,v){if(w)sessMap[wid(w)]=v}
@@ -820,7 +822,14 @@ function load(){
   setMsg(''); $('msg').classList.remove('pz');
   clearSaved(); savedPos=-1;
   const tv=$('view-tasmee'); if(tv)tv.scrollTop=0;
-  renderStrip(); render();
+  renderStrip();
+  /* coming back to a finished session must show the same screen, not a reset one */
+  if(ended&&lastRangeKey===wordsKey()&&endPos>0){
+    st.pos=Math.min(endPos,words.length);errCount=endErrs.slice();
+    $('report').innerHTML=endReport;$('repExtra').innerHTML=endExtra;$('rep').style.display='block';
+    setMsg(endMsg);
+  }
+  render();
 }
 
 function setMsg(t){ $('msg').textContent=t; }
@@ -1421,6 +1430,7 @@ function finish(){
   $('rep').style.display='block';
   setMsg(completedAll?(khatma?'ختمت المصحف كله، ما شاء الله، تقبّل الله 🤲':'أتممت '+(selMode==='page'?'صفحة '+arD(curPage):'النطاق')+' ✅ — '+gline):('انتهت الجلسة — '+gline));
   render();          /* the revealed words and the mistakes stay on screen after the stop */
+  endPos=st.pos;endErrs=errs.slice();endReport=$('report').innerHTML;endExtra=$('repExtra').innerHTML;endMsg=$('msg').textContent;
   /* and land on what he actually did, not on the top of the range */
   try{
     const at=errs.length&&errs[0].idx!==undefined?errs[0].idx:Math.max(0,doneN-1);
@@ -1454,7 +1464,7 @@ function setUI(){
 function startSession(){
   if(paused){resumeSession();return}
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
-  stopAudio();sessMap=Object.create(null);ended=false;if(!parts.length)load();else load();
+  stopAudio();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
   resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;syncWake();startRec();
   stallKick();lastTent=st.pos;
   sessStart=Date.now();
