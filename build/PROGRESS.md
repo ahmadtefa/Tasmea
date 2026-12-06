@@ -256,3 +256,10 @@ At 9:28 on v17.18 the shell showed «0/337 كلمة», «لم يصل أي صوت
 - Reproduced the loop with the real shim injected at document start and a native side that reports 'listening' and never returns a result: 4 mic opens in 50 s, one every ~12.5 s, forever. Each open is one native listen, which is the tone he hears. The trigger is the v17.17 silence watchdog, not v17.18.
 - Fix: after three rebuilds with no result, stop reopening the microphone — kill the recognizer, pause the session, and say «الميكروفون لا يستجيب — اضغط «متابعة» للمحاولة مرة أخرى، أو «افتح في Chrome»». Measured after: 3 opens in 50 s, then quiet and paused. «متابعة» and a new session both reset the count, so a transient device failure is one tap away from a retry.
 - The monotonic-reveal fix from v17.18 is NOT in this build; it gets re-applied on top of 17.17 as its own change.
+
+## v17.20 / sw tasmee-v17-42 — the monotonic reveal, landed on top of v17.19 (Dec 6, 21:54)
+- The v17.18 change re-applied alone: `seen[]` (a word once drawn as recited stays drawn), the cursor drawn from the committed pointer instead of the speculation, and at إنهاء the seen words folded into the session map. Diff scope, from `git diff`: seven hunks, all inside `load()`, `wordClass()`, `followIdx()`, `onWords()`'s marking step, `tryRestore()` and `finish()`. Zero changed lines mention `startRec`, `killRec`, `recStallN`, `recStarts`, `stallRearms`, `__tasmeeStalled`, `resumeMic` or `setInterval`.
+- Real Chrome, alternating-partial driver (grow 1..6, shrink to 3, grow, shrink to 2 …): 1,2,3,4,5,6,6,6,6,7,7,8,10 — never shrinks. The same driver on v17.17 read 1,2,3,4,5,6,3,6,2,7,4,8,10.
+- jsdom: 39 steps, class rank never decreases, 0 violations (12 on v17.17); a mistake mark stays red through the same churn.
+- Regressions: Fatiha 5/5, end screen 6+1 red, tab return identical, range change clean, full-hizb scroll-back identical, end screen byte-identical after a re-render, pause keeps its 5, correction-clip counts unchanged.
+- The v17.19 microphone cap still measures 3 opens in 45 s and then a paused session with «الميكروفون لا يستجيب».

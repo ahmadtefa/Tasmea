@@ -11,6 +11,11 @@ function timingsFor(suraIdx, ay){ return (TM[suraIdx]||[])[ay-1]; }
 /* words: [{t(display), n(norm), ay, sura(0-based)}]; session over a list of (sura, from, to) parts */
 let parts=[], words=[], st=null, rec=null, running=false, busy=false, rev=[], errCount=[], segs=[], tent=0,
     showErr=-1, errTimer=null, sdone=0, errWord=false, lastErrIdx=-1;
+/* a word that has been shown as recited stays shown for the rest of the session. The recognizer
+   rewrites its hypothesis several times a second and every restart begins its speculation again,
+   so a class derived only from the current hypothesis flickers: shown, hidden, shown. seen[] is
+   the monotonic record the screen is drawn from. Reveal only. */
+let seen=[];
 let paused=false, restoreOffer=false, saveTimer=null, savedPos=-1;
 let autoPlay = true;
 let sessMode='tasmee';       // tasmee | test | final | mut | review
@@ -114,7 +119,7 @@ function load(){
   /* a different range is a different session: what he recited before must not sit on new words.
      The same range re-rendered (tab return, a re-layout) keeps it. */
   {const rk=wordsKey();if(rk!==lastRangeKey){sessMap=Object.create(null);lastRangeKey=rk}}
-  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
+  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); seen=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
   firstTryOk=0; sessStart=0;
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
   setMsg(''); $('msg').classList.remove('pz');
@@ -205,13 +210,12 @@ function wordClass(i,showE,follow){
   let c='w';
   if(i===showE)c+=' bad';
   else if(mk===2&&!rev[i])c+=' bad';
-  else if(rev[i]||mk===1)c+=' ok';
-  else if(i>=st.pos&&i<tent)c+=' ok';
+  else if(rev[i]||seen[i]||mk===1)c+=' ok';
   else if(testHidden||SET.hide){c+=' hid'}
   if(i===follow)c+=' cur';
   return c;
 }
-function followIdx(){return (running||busy||paused)?(showErr>=0?showErr:Math.min(Math.max(st.pos,tent),words.length-1)):-1}
+function followIdx(){return (running||busy||paused)?(showErr>=0?showErr:Math.min(st.pos,words.length-1)):-1}
 let wEls=null,wCls=null,wShow=null;
 function scrollFollow(follow){
   const sc=$('view-tasmee');
@@ -403,6 +407,8 @@ function onWords(){
   if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
   const sim2=clone(st);const ev2=step(sim2,all,false);
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
+  /* whatever this hypothesis showed as recited stays recited */
+  if(tent>st.pos)for(let k=st.pos;k<tent&&k<seen.length;k++)seen[k]=true;
   if(tent>lastTent){lastTent=tent;lastProg=Date.now();stallRestarts=0;hideStall()}
   paint();
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
@@ -637,7 +643,7 @@ function tryRestore(raw){
   if(parts.length===1){const p=parts[0];suraSel.value=p.sura;fromInp.value=p.from;toInp.value=p.to;}
   load();
   if(o.rev.length!==words.length||o.pos>=words.length)return false;
-  st.pos=o.pos;tent=st.pos;st.cur=0;rev=o.rev.map(x=>!!x);
+  st.pos=o.pos;tent=st.pos;st.cur=0;rev=o.rev.map(x=>!!x);seen=rev.slice();
   showErr=(o.showErr!=null&&o.showErr>=0&&o.showErr<words.length)?o.showErr:-1;
   errCount=Array.isArray(o.errCount)?o.errCount:[];
   pendPlay=o.pend||null;lastStall=o.last||null;updLW();
@@ -671,6 +677,12 @@ function finish(){
   const p=parts[0];
   /* the end screen is exactly when he wants to look at what he did: keep the words he recited
      revealed and his mistakes marked, until a new session or a new range replaces them */
+  /* everything he saw as recited belongs to what this session recited, including words the
+     recognizer only ever reported as interim when he stopped */
+  for(let i=0;i<words.length;i++){
+    const k=wid(words[i]);
+    if((rev[i]||seen[i])&&sessMap[k]!==2)sessMap[k]=1;
+  }
   ended=true;
   stallStop();
   running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;killRec();stopAudio();setPend(null,true);syncWake();
