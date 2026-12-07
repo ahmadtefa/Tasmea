@@ -288,6 +288,14 @@ Audit numbers on v17.22 said 506 of 1208 interim partials were dropped by the gu
 - Intent kept, tested: a repeat of already-consumed words is treated as stale (position unchanged, no false mistake), while a genuine repeat inside the passage («الرَّحْمَٰنِ» at 2 and again at 8) advances normally.
 - Regressions: Fatiha 5/5, correction-clip counts unchanged, monotonic reveal 0 violations, mistake mark stable, end screen 6+1 red, pause keeps its 5.
 
+## v17.30 / sw tasmee-v17-52 — the header can no longer hide a freeze (Dec 7, 21:28)
+- `creditedN()` counts rev, seen and sessMap, so the header is exactly as optimistic as the screen: in the v17.26 frozen run it would have read 1207/1208 while the pointer sat at 8. A second number, `committedN()` (rev alone), now sits beside it.
+- تشخيص always shows it: «مثبت فعليًا (rev): X / Y» with «فرق N» when it differs from the credited count.
+- The header adds « — مثبت N فقط» only when results keep arriving (`Date.now()-lastResultAt<=4s`) while nothing has been committed for 8 s and the two numbers differ by 5 or more. A normal lookahead never shows it: on a full-hizb walk the drift peaks at 59 words mid-ayah, so a plain threshold would have been noise.
+- The 1 s session tick now calls `updStats()`, so the header can show the freeze even when nothing is being painted. `comN/comAt` reset in `dgReset()`.
+- Verified (deterministic jsdom + the real shim): normal recitation of the first two ayahs of hizb 1 → head «الحزب ١ — 40/1208 كلمة», no «مثبت», diag «34 / 1208» «فرق 6»; then 12 s of results that never commit → head «الحزب ١ — 40/1208 كلمة — مثبت 34 فقط», diag «فرق 6».
+- Regressions green on v17.30: walk from the top of hizb 1 → pos 1208/1208, rev 1208, greens 1208, 0 stale, 0 errors, head clean, all 13 repeat positions; 696 twin-opening still credited (accepted limitation, unchanged); flicker 0 violations; Fatiha 5 variants 29/29 (drop stops at 2 by design); v17.27 counter/quiet/guard cases; stale_test outcomes unchanged; silent_test message unchanged.
+
 ## v17.29 / sw tasmee-v17-51 — the guard can no longer freeze a session (Dec 7, 21:15)
 - The freeze the auditor measured on v17.26: a chunk that repeats words already consumed was dropped and `mergeSegs` returned the old transcript, so those tokens never entered the stream while the recognizer moved on; the resync then reset st.cur and the pointer stayed put for the rest of the hizb (pos 8/1208, 1207 words painted green, «توقفت عند كلمة «الرَّحْمَٰنِ»»). Two changes end it:
   1. The check never fires when the chunk is also the next thing to say (`nextMatches`). Words 8-9 of al-Baqarah 1:3 open with 1:1's «الرحمن الرحيم», which is both a repeat and the next words; the repeat reading must never win over the forward one.

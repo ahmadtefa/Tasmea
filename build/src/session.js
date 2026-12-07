@@ -171,7 +171,7 @@ function dgReset(){dgTimes=[];dgStartAt=performance.now();dgLastAt=0;dgGapSum=0;
   dgPaintSum=0;dgPaintN=0;dgBatchN=0;dgBatchMax=0;dgLastTok=0;dgPartN=0;
   /* every line of the panel describes this session: what an earlier session heard must never sit
      there as «آخر ما سمع» while the live session has heard nothing */
-  diagRaw='';diagN=0;diagErr='';diagMiss='';diagStale=0;diagDup=0;diagDrop=0;diagCat=0}
+  diagRaw='';diagN=0;diagErr='';diagMiss='';diagStale=0;diagDup=0;diagDrop=0;diagCat=0;comN=-1;comAt=0}
 function dgPartN_in10(){const now=performance.now();let n=0;for(let i=dgTimes.length-1;i>=0;i--){if(now-dgTimes[i]>10000)break;n++}return n}
 function diagShow(){const el=$('diag');if(!el)return;el.style.display=SET.diag?'block':'none';diagUpd()}
 function diagUpd(){
@@ -183,6 +183,9 @@ function diagUpd(){
  $('dgExp').textContent=w?('«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'—';
  $('dgPtr').textContent=st?String(st.cur):'0';
  $('dgTot').textContent=String(words.length);
+ const dcom=committedN(), dsaid=creditedN();
+ const drv=$('dgRev');if(drv)drv.textContent=String(dcom)+' / '+String(words.length);
+ const ddf=$('dgDrift');if(ddf)ddf.textContent=(dsaid-dcom>=5)?('فرق '+String(dsaid-dcom)):'';
  $('dgErr').textContent=diagErr||'لا يوجد';
  const dmi=$('dgMic');if(dmi)dmi.textContent=micNote||'—';
  const dem=$('dgEmpty');if(dem)dem.textContent=String(recEmptyN);
@@ -242,6 +245,14 @@ function creditedN(){
   }
   return n;
 }
+/* words the session has actually committed: rev alone. The counter above is deliberately as
+   optimistic as the screen, so this second number is the honest one: when a session stops
+   advancing while the screen still looks green, the two drift apart and it is visible. */
+function committedN(){
+  let n=0;for(let i=0;i<words.length;i++)if(rev[i])n++;
+  return n;
+}
+let comN=-1,comAt=0;
 function updAcc(){
   const total=words.length; if(!total){ $('accPct').textContent='—'; $('ringFg').style.strokeDashoffset=100.5; return; }
   const said=creditedN();
@@ -251,10 +262,19 @@ function updAcc(){
 }
 function updStats(){
   const said=creditedN();
+  const com=committedN();
+  const now=performance.now();
+  if(com!==comN){comN=com;comAt=now}
+  /* results are arriving but nothing has been committed for 8 s: the screen can look green while
+     the session has stopped advancing. Only then does the header add the committed number, so a
+     freeze is visible here and in تشخيص at the same time and a normal lookahead stays quiet. */
+  const arriving=(lastResultAt&&Date.now()-lastResultAt<=4000);
+  const frozen=(running&&said-com>=5&&arriving&&(now-comAt>=8000));
+  const drift=frozen?(' — مثبت '+com+' فقط'):'';
   const p=parts[0];
   $('headstats').textContent = (sessMode==='review'&&parts.length>1)
-    ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''))
-    : (scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''));
+    ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+drift)
+    : (scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+drift);
 }
 
 /* one word's classes: the live session state plus what this session already recited */
@@ -1131,6 +1151,8 @@ setInterval(()=>{
     }
   }
   if(SET.diag)diagUpd();
+  /* the header must be able to show a freeze even when nothing is being painted */
+  try{updStats()}catch(_){}
   /* and make sure a stuck busy state (audio that never ended, a cancelled mic resume) cannot silence the session */
   if(busy&&!aud){if(!busyAt)busyAt=Date.now();else if(Date.now()-busyAt>12000){busyAt=0;busy=false;lastAct=Date.now();lastProg=Date.now();try{startRec()}catch(_){}}}
   else busyAt=0;
