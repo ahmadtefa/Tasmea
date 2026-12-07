@@ -467,11 +467,23 @@ function onWords(){
   if(busy)return;clearTimeout(errTimer);errTimer=null;
   if(lastErrIdx>=0&&(rev[lastErrIdx]||st.pos>lastErrIdx))lastErrIdx=-1;
   const all=flat();
-  /* a late chunk that belongs to words already passed (the previous ayah) must never be applied to the current position */
-  if(all.length&&st&&st.pos>2){
-   const lastT=all[all.length-1];let bi=-1,bs=0;
-   for(let i=0;i<st.pos-2;i++){const w=words[i];if(!w)continue;const sc=best(lastT.c,w.n);if(sc>bs){bs=sc;bi=i}}
-   if(bs>=0.92&&bi>=0&&bi<st.pos-2){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}return}
+  /* A late chunk that belongs to words already passed (the previous ayah) must never be applied
+     to the current position. The old form of this compared the newest token with EVERY word
+     already passed, and the comparison ignores diacritics and the article, so every repeated
+     word in the passage matched at 1.0 and the whole partial was thrown away: 42% of them, and
+     the ones that were dropped were exactly the deliveries that would have moved the screen.
+     Two O(1) checks keep the intent:
+       1. a hypothesis shorter than what has already been consumed is a rewind, not news;
+       2. a chunk that ends on the word we just consumed, while the word we are waiting for is
+          different, and that carries no token beyond the cursor, is the previous ayah arriving late. */
+  if(all.length&&st&&st.pos>0){
+    if(all.length<st.cur){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}return}
+    const lastT=all[all.length-1];
+    const behind=words[st.pos-1], ahead=words[Math.min(st.pos,words.length-1)];
+    if(behind&&ahead&&all.length<=st.cur+1&&
+       best(lastT.c,behind.n)>=0.98&&best(lastT.c,ahead.n)<0.90){
+      diagStale++;try{if(SET.diag)diagUpd()}catch(_){}return
+    }
   }
   const posB=st.pos;
   let newFin=0;for(const t of all){if(!t.fin)break;newFin++}
