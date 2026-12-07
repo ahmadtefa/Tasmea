@@ -383,17 +383,29 @@ $('btnPause').onclick=()=>{if(paused)resumeSession();else pauseSession()};
 $('btnStop').onclick=()=>finish();
 $('btnReset2').onclick=()=>{running=false;paused=false;restoreOffer=false;busy=false;resumeSeq++;killRec();stopAudio();releaseWake();load();setUI()};
 $('btnListen').onclick=()=>{
-  const p=parts[0]||{sura:+suraSel.value,from:Math.max(1,+fromInp.value||1),to:Math.min(suraData(+suraSel.value).a.length,Math.max(1,+toInp.value||1))};
-  setMsg('استمع للنطاق…');
-  listenThenResume(done=>playAyahs(p.sura,p.from,p.to,done));
+  const p0=parts[0]||{sura:+suraSel.value,from:Math.max(1,+fromInp.value||1),to:Math.min(suraData(+suraSel.value).a.length,Math.max(1,+toInp.value||1))};
+  /* «بيجيب لي من أول ما بدأت»: start where he is standing, not at the start of the range */
+  const i=(st&&words.length)?Math.min(st.pos,words.length-1):-1;
+  const w=(i>=0)?words[i]:null;
+  const p=(w&&parts.find(x=>x.sura===w.sura&&w.ay>=x.from&&w.ay<=x.to))||p0;
+  if(w&&p&&w.sura===p.sura){
+    let j0=0;for(let k=i-1;k>=0&&words[k].ay===w.ay&&words[k].sura===w.sura;k--)j0++;
+    let cnt=0;for(let k=i-j0;k<words.length&&words[k].ay===w.ay&&words[k].sura===w.sura;k++)cnt++;
+    const sm=wordStartMs(w.sura,w.ay,j0,cnt);
+    setMsg('استمع من كلمة «'+w.t+'»…');
+    listenThenResume(done=>playAyahs(w.sura,w.ay,p.to,done,sm));
+  }else{
+    setMsg('استمع للنطاق…');
+    listenThenResume(done=>playAyahs(p.sura,p.from,p.to,done));
+  }
 };
 $('stallListen').onclick=()=>{
   if(!st||!words.length)return;
   const i=Math.min(st.pos,words.length-1),w=words[i];if(!w)return;
   let j0=0;for(let k=i-1;k>=0&&words[k].ay===w.ay&&words[k].sura===w.sura;k--)j0++;
   busy=true;killRec();stopAudio();hideStall();
-  const tm=hasTimings()?timingsFor(w.sura,w.ay):null;
-  const sm=(tm&&tm[j0]!==undefined)?Math.max(0,tm[j0]-120):0;
+  let cnt=0;for(let k=i-j0;k<words.length&&words[k].ay===w.ay&&words[k].sura===w.sura;k++)cnt++;
+  const sm=wordStartMs(w.sura,w.ay,j0,cnt);
   setMsg('استمع…');
   playOneAyah(w.sura,w.ay,()=>{render();setMsg('تابع من كلمة «'+w.t+'»');resetSpeech();resumeMic(700)},sm);
 };
@@ -418,8 +430,8 @@ $('btnListenWord').onclick=()=>{
   const ps=pendPlay||lastStall;if(!ps||!(running||paused))return;
   const ay=ps.ay,j0=ps.j0,okT=ps.okT,sw=ps.sura;
   busy=true;killRec();stopAudio();
-  const tm=hasTimings()?timingsFor(sw,ay):null;
-  const sm=(okT&&tm&&tm[j0]!==undefined)?Math.max(0,tm[j0]-120):0;
+  let cnt=0;for(let k=0;k<words.length;k++){if(words[k].sura===sw&&words[k].ay===ay)cnt++}
+  const sm=wordStartMs(sw,ay,j0,cnt);
   setMsg('استمع…');
   playOneAyah(sw,ay,(ok)=>{
     if(ok){showErr=-1;setPend(null);$('errbox').style.display='none';render();setMsg(paused?pauseMsg():(okT?'تابع من كلمة «'+(words[st.pos]?words[st.pos].t:'')+'»':'أعد الآية من أولها'))}

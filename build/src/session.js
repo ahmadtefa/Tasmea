@@ -7,6 +7,19 @@ function sname(i){ return Q[i].name.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u
 function p3(n){ return String(n).padStart(3,'0'); }
 function hasTimings(){ return SET.riwaya==='hafs' && (RECITERS.hafs.find(r=>r.id===SET.reciterHafs)||{}).timings; }
 function timingsFor(suraIdx, ay){ return (TM[suraIdx]||[])[ay-1]; }
+/* Where in the ayah's clip this word begins, in milliseconds. The timings and the written ayah
+   do not always split into the same number of words, and when they did not, every path fell back
+   to 0 — the clip then started at the beginning of the ayah, which is exactly «بيجيب لي من أول
+   ما بدأت». Map the word proportionally instead of giving up. */
+function wordStartMs(suraIdx, ay, j0, cnt){
+  if(!hasTimings())return 0;
+  const tm=timingsFor(suraIdx,ay);
+  if(!tm||!tm.length)return 0;
+  let k=j0;
+  if(tm.length!==cnt)k=Math.min(tm.length-1,Math.round(j0*tm.length/Math.max(1,cnt)));
+  const v=tm[k];
+  return (v===undefined||isNaN(v))?0:Math.max(0,v-120);
+}
 
 /* words: [{t(display), n(norm), ay, sura(0-based)}]; session over a list of (sura, from, to) parts */
 let parts=[], words=[], st=null, rec=null, running=false, busy=false, rev=[], errCount=[], segs=[], tent=0,
@@ -19,6 +32,8 @@ let seen=[];
 /* the furthest word this session has shown, and the last time his own finger scrolled:
    the screen follows the words, but never over his hand. */
 let seenMax=-1, userScrollAt=0, progScrollTop=-1, scrollWatch=false;
+/* smooth follow: the screen glides towards the word he is on instead of jumping to it */
+let followRaf=null, followTarget=null;
 let paused=false, restoreOffer=false, saveTimer=null, savedPos=-1;
 let autoPlay = true;
 let sessMode='tasmee';       // tasmee | test | final | mut | review
@@ -232,6 +247,7 @@ let wEls=null,wCls=null,wShow=null;
    any scroll of his own suspends auto-follow for a few seconds, and a programmatic scroll is
    told apart from his by comparing with the position we last set. */
 const FOLLOW_HOLD_MS=4000;
+const LOOKAHEAD_WORDS=4;   /* the next few words must already be on screen */
 function ensureScrollWatch(){
   if(scrollWatch)return;
   const sc=$('view-tasmee');if(!sc)return;
@@ -245,20 +261,62 @@ function ensureScrollWatch(){
   },{passive:true});
   ['touchstart','touchmove','pointerdown','wheel'].forEach(ev=>sc.addEventListener(ev,()=>{userScrollAt=Date.now()},{passive:true}));
 }
+/* the absolute position of a word inside the scrolling view */
+function wordOffset(i){
+  const sc=$('view-tasmee'), el=wEls&&wEls[i];
+  if(!sc||!el||!el.getBoundingClientRect)return null;
+  const er=el.getBoundingClientRect(), sr=sc.getBoundingClientRect();
+  return sc.scrollTop + (er.top - sr.top);
+}
+/* where the view should sit for the word he is on: about a third from the top, with the next
+   few words already on screen so a word is never revealed below the fold */
+function followGoal(){
+  const sc=$('view-tasmee');
+  const follow=followIdx();
+  if(!sc||follow<0)return null;
+  if(userScrollAt&&Date.now()-userScrollAt<FOLLOW_HOLD_MS)return null;   /* his finger wins */
+  if(running&&!paused&&seenMax<0&&st.pos<=0&&follow<=0)return null;      /* nothing recited yet */
+  const abs=wordOffset(follow);
+  if(abs==null)return null;
+  let want=abs-sc.clientHeight*0.33;
+  const la=wordOffset(Math.min(follow+LOOKAHEAD_WORDS,words.length-1));
+  if(la!=null){
+    const bottomLimit=sc.clientHeight*0.82;
+    if(la-want>bottomLimit)want=la-bottomLimit;
+  }
+  return Math.max(0,want);
+}
+function followTick(){
+  followRaf=null;
+  const sc=$('view-tasmee');
+  if(!sc)return;
+  const goal=followGoal();
+  if(goal!=null){
+    const d=goal-sc.scrollTop;
+    if(Math.abs(d)>3*Math.max(1,sc.clientHeight)){          /* a whole screen away: place it */
+      sc.scrollTop=goal; progScrollTop=sc.scrollTop;
+    }else if(Math.abs(d)>0.5){
+      /* interpolate, with a speed limit: continuous motion the eye can follow, never a jump
+         per word even when a burst of words lands at once */
+      const cap=Math.max(36,sc.clientHeight*0.06);
+      const step=Math.max(-cap,Math.min(cap,d*0.20));
+      sc.scrollTop=sc.scrollTop+step; progScrollTop=sc.scrollTop;
+      followTarget=goal;
+    }
+  }
+  if(running||paused||busy)scheduleFollow();
+}
+function scheduleFollow(){
+  if(followRaf!=null)return;
+  try{followRaf=requestAnimationFrame(followTick)}catch(_){followRaf=null}
+}
+function stopFollow(){if(followRaf!=null){try{cancelAnimationFrame(followRaf)}catch(_){}followRaf=null}}
+/* kept as the call site paint()/render() use: a paint only asks the screen to move */
 function scrollFollow(follow){
   const sc=$('view-tasmee');
-  if(follow<0||!sc)return;
+  if(!sc)return;
   ensureScrollWatch();
-  /* nothing recited yet: do not touch his scroll position at all */
-  if(running&&!paused&&seenMax<0&&st.pos<=0&&follow<=0)return;
-  if(userScrollAt&&Date.now()-userScrollAt<FOLLOW_HOLD_MS)return;
-  const el=wEls&&wEls[follow];
-  if(!el||!el.getBoundingClientRect)return;
-  const er=el.getBoundingClientRect(),sr=sc.getBoundingClientRect();
-  if(er.top<sr.top+40||er.bottom>sr.bottom-160){
-    sc.scrollTop+=er.top-sr.top-sc.clientHeight*0.3;
-    progScrollTop=sc.scrollTop;
-  }
+  scheduleFollow();
 }
 /* repaint only: the spans already exist, so a partial result touches a handful of class names
    instead of rebuilding every word of the range (a hizb is 1232 words) */
@@ -350,9 +408,9 @@ function handleErr(r){
     logMistake(SET.riwaya, w.sura+1, w.ay, w.t, r.kind==='wrong'?r.said:null);
   }
   const k=ayStart(i),j0=i-k;
-  const tm=hasTimings()?timingsFor(w.sura,w.ay):null;
   let cnt=0;while(k+cnt<words.length&&words[k+cnt].ay===w.ay&&words[k+cnt].sura===w.sura)cnt++;
-  const okT=tm&&tm.length===cnt&&tm[j0]!==undefined;
+  const smStart=wordStartMs(w.sura,w.ay,j0,cnt);
+  const okT=smStart>0;
   errWord=okT; /* never rewind: st.pos already sits at the errored word; revealed words stay revealed */
   lastStall={ay:w.ay,sura:w.sura,j0:j0,okT:okT};updLW();saveState();
   errBox(w, r.kind==='wrong'?r.said:null, r.kind);
@@ -397,13 +455,8 @@ function handleErr(r){
   /* the correction clip is the only deaf window in the session: keep it short and come back fast */
   guard=setTimeout(()=>checkAudio(myTok),2500);
   setTimeout(()=>{if(myTok!==errAudioTok)return;if(aud){try{stopAudio()}catch(_){};afterAudio(true)}},4000);
-  if(okT){
-    setMsg('توقفت عند كلمة «'+w.t+'» في '+wHere(w)+'، استمع ثم تابع');
-    playOneAyah(w.sura,w.ay,afterAudio,Math.max(0,tm[j0]-120));
-  }else{
-    setMsg('غلطت في '+wHere(w)+'، استمع ثم تابع من كلمتك');
-    playOneAyah(w.sura,w.ay,afterAudio);
-  }
+  setMsg((okT?'توقفت عند كلمة «'+w.t+'» في '+wHere(w):'غلطت في '+wHere(w))+'، استمع ثم تابع من كلمتك');
+  playOneAyah(w.sura,w.ay,afterAudio,smStart);
 }
 function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)return;busy=false;if(running)startRec()},ms)}
 
@@ -604,13 +657,17 @@ function playOneAyah(suraIdx,ay,done,startMs){
   a.onended=()=>fin(true);a.onerror=()=>fin(false);
   const p=a.play();if(p&&p.catch)p.catch(()=>{if(aud===a)fin(false)});
 }
-function playAyahs(suraIdx,f,t,done){
+function playAyahs(suraIdx,f,t,done,startMs){
   stopAudio();const g=playGen;const q=[];for(let i=f;i<=t;i++)q.push(i);showStopAud();
+  let first=true;
   const stepFn=()=>{if(g!==playGen)return;
    if(!q.length){aud=null;$('stopaud').style.display='none';syncWake();done&&done();return}
-   const url=audioURL(suraIdx,q.shift());
+   const ay=q.shift();
+   const url=audioURL(suraIdx,ay);
    if(!url){stepFn();return}
-   const a=new Audio(url);aud=a;
+   const st0=(first&&startMs>0)?startMs/1000:0;first=false;
+   const a=new Audio(url+(st0?'#t='+st0.toFixed(2):''));aud=a;
+   if(st0){a.preload='auto';a.addEventListener('loadedmetadata',()=>{if(a.currentTime<st0-0.3)try{a.currentTime=st0}catch(_){}})}
    a.onended=()=>{if(g===playGen)stepFn()};
    a.onerror=()=>{if(g!==playGen)return;aud=null;$('stopaud').style.display='none';setMsg('تعذر تشغيل الصوت (تأكد من الإنترنت أو نزّل السورة من الإعدادات)')};
    const p=a.play();if(p&&p.catch)p.catch(()=>{if(aud===a&&a.onerror)a.onerror()});
@@ -656,7 +713,7 @@ function pauseMsg(){
 function pauseSession(){
   if(!running)return;
   stallStop();
-  running=false;paused=true;busy=false;resumeSeq++;killRec();stopAudio();releaseWake();
+  running=false;paused=true;busy=false;resumeSeq++;stopFollow();killRec();stopAudio();releaseWake();
   setMsg(pauseMsg());
   setUI();render();saveState();
 }
@@ -723,7 +780,7 @@ function finish(){
   }
   ended=true;
   stallStop();
-  running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;killRec();stopAudio();setPend(null,true);syncWake();
+  running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;stopFollow();killRec();stopAudio();setPend(null,true);syncWake();
   showErr=-1;$('errbox').style.display='none';  /* the report lists the mistakes; the box must not linger under it */
   clearSaved();savedPos=-1;
   // persist report
