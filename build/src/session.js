@@ -16,6 +16,9 @@ let parts=[], words=[], st=null, rec=null, running=false, busy=false, rev=[], er
    so a class derived only from the current hypothesis flickers: shown, hidden, shown. seen[] is
    the monotonic record the screen is drawn from. Reveal only. */
 let seen=[];
+/* the furthest word this session has shown, and the last time his own finger scrolled:
+   the screen follows the words, but never over his hand. */
+let seenMax=-1, userScrollAt=0, progScrollTop=-1, scrollWatch=false;
 let paused=false, restoreOffer=false, saveTimer=null, savedPos=-1;
 let autoPlay = true;
 let sessMode='tasmee';       // tasmee | test | final | mut | review
@@ -119,7 +122,7 @@ function load(){
   /* a different range is a different session: what he recited before must not sit on new words.
      The same range re-rendered (tab return, a re-layout) keeps it. */
   {const rk=wordsKey();if(rk!==lastRangeKey){sessMap=Object.create(null);lastRangeKey=rk}}
-  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); seen=words.map(()=>false); errCount=[]; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
+  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); seen=words.map(()=>false); seenMax=-1; errCount=[]; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
   firstTryOk=0; sessStart=0;
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
   setMsg(''); $('msg').classList.remove('pz');
@@ -215,13 +218,47 @@ function wordClass(i,showE,follow){
   if(i===follow)c+=' cur';
   return c;
 }
-function followIdx(){return (running||busy||paused)?(showErr>=0?showErr:Math.min(st.pos,words.length-1)):-1}
+function followIdx(){
+  if(!(running||busy||paused))return -1;
+  if(showErr>=0)return showErr;
+  /* «الكلام بيطلع لوحده ويظهر الكلمة اللي بتكلم فيها»: the screen follows the furthest word he
+     has actually reached. st.pos alone is the committed pointer, which can sit at the start of
+     the range while words are already showing, and following it scrolled him back to the top. */
+  const at=Math.max(seenMax,st.pos);
+  return Math.min(Math.max(at,0),words.length-1);
+}
 let wEls=null,wCls=null,wShow=null;
+/* he must be able to look back at the first ayahs without the page pulling him forward again:
+   any scroll of his own suspends auto-follow for a few seconds, and a programmatic scroll is
+   told apart from his by comparing with the position we last set. */
+const FOLLOW_HOLD_MS=4000;
+function ensureScrollWatch(){
+  if(scrollWatch)return;
+  const sc=$('view-tasmee');if(!sc)return;
+  scrollWatch=true;
+  let lastTop=sc.scrollTop;
+  sc.addEventListener('scroll',()=>{
+    const t=sc.scrollTop;
+    const base=progScrollTop<0?lastTop:progScrollTop;
+    if(Math.abs(t-base)>2)userScrollAt=Date.now();
+    lastTop=t;
+  },{passive:true});
+  ['touchstart','touchmove','pointerdown','wheel'].forEach(ev=>sc.addEventListener(ev,()=>{userScrollAt=Date.now()},{passive:true}));
+}
 function scrollFollow(follow){
   const sc=$('view-tasmee');
-  if(follow<0||!sc||!wEls||!wEls[follow]||!wEls[follow].getBoundingClientRect)return;
-  const el=wEls[follow],er=el.getBoundingClientRect(),sr=sc.getBoundingClientRect();
-  if(er.top<sr.top+40||er.bottom>sr.bottom-160){sc.scrollTop+=er.top-sr.top-sc.clientHeight*0.3}
+  if(follow<0||!sc)return;
+  ensureScrollWatch();
+  /* nothing recited yet: do not touch his scroll position at all */
+  if(running&&!paused&&seenMax<0&&st.pos<=0&&follow<=0)return;
+  if(userScrollAt&&Date.now()-userScrollAt<FOLLOW_HOLD_MS)return;
+  const el=wEls&&wEls[follow];
+  if(!el||!el.getBoundingClientRect)return;
+  const er=el.getBoundingClientRect(),sr=sc.getBoundingClientRect();
+  if(er.top<sr.top+40||er.bottom>sr.bottom-160){
+    sc.scrollTop+=er.top-sr.top-sc.clientHeight*0.3;
+    progScrollTop=sc.scrollTop;
+  }
 }
 /* repaint only: the spans already exist, so a partial result touches a handful of class names
    instead of rebuilding every word of the range (a hizb is 1232 words) */
@@ -408,7 +445,7 @@ function onWords(){
   const sim2=clone(st);const ev2=step(sim2,all,false);
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
   /* whatever this hypothesis showed as recited stays recited */
-  if(tent>st.pos)for(let k=st.pos;k<tent&&k<seen.length;k++)seen[k]=true;
+  if(tent>st.pos)for(let k=st.pos;k<tent&&k<seen.length;k++){seen[k]=true;if(k>seenMax)seenMax=k}
   if(tent>lastTent){lastTent=tent;lastProg=Date.now();stallRestarts=0;hideStall()}
   paint();
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
@@ -628,7 +665,7 @@ function resumeSession(){
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
   const wasOffer=restoreOffer;
   paused=false;running=true;busy=false;restoreOffer=false;recStallN=0;
-  stopAudio();syncWake();softResetSpeech();startRec();savedPos=st.pos;
+  stopAudio();syncWake();ensureScrollWatch();softResetSpeech();startRec();savedPos=st.pos;
   stallKick();
   const w=curWord();
   setMsg((wasOffer?'كمّلنا من حيث وقفت — ':'')+'تابع من '+(w?'كلمة «'+w.t+'» في '+wHere(w):'آخر كلمة'));
@@ -644,6 +681,7 @@ function tryRestore(raw){
   load();
   if(o.rev.length!==words.length||o.pos>=words.length)return false;
   st.pos=o.pos;tent=st.pos;st.cur=0;rev=o.rev.map(x=>!!x);seen=rev.slice();
+  seenMax=-1;for(let i=0;i<seen.length;i++)if(seen[i])seenMax=i;
   showErr=(o.showErr!=null&&o.showErr>=0&&o.showErr<words.length)?o.showErr:-1;
   errCount=Array.isArray(o.errCount)?o.errCount:[];
   pendPlay=o.pend||null;lastStall=o.last||null;updLW();
@@ -776,7 +814,9 @@ function startSession(){
   if(paused){resumeSession();return}
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
   stopAudio();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
-  resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();startRec();
+  resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();
+  ensureScrollWatch();   /* his first touch must count, even before the first paint */
+  startRec();
   stallKick();lastTent=st.pos;
   sessStart=Date.now();
   setMsg(sessMode==='test'||sessMode==='final'?'ابدأ القراءة من حفظك…':'ابدأ التلاوة…');

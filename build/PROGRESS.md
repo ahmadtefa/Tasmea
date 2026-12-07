@@ -263,3 +263,10 @@ At 9:28 on v17.18 the shell showed «0/337 كلمة», «لم يصل أي صوت
 - jsdom: 39 steps, class rank never decreases, 0 violations (12 on v17.17); a mistake mark stays red through the same churn.
 - Regressions: Fatiha 5/5, end screen 6+1 red, tab return identical, range change clean, full-hizb scroll-back identical, end screen byte-identical after a re-render, pause keeps its 5, correction-clip counts unchanged.
 - The v17.19 microphone cap still measures 3 opens in 45 s and then a paused session with «الميكروفون لا يستجيب».
+
+## v17.21 / sw tasmee-v17-43 — the page follows the word he is reciting, and gets out of his finger's way (Dec 7, 12:38)
+«كان الكلام بيطلع لوحده لفوق… دلوقتي بحرك أنا بإيدي والكلام ينزل لوحده تاني».
+- Cause: v17.20 made `followIdx()` return the *committed* pointer. When nothing is committed yet, or a restart has just reset the speculation, that is 0 — so every paint scrolled the first word into view and he was yanked back to the top of the range.
+- Fix: follow the furthest word this session has shown (`seenMax`, or `st.pos` if that is further), so the screen tracks «الكلمة اللي بتكلم فيها». No paint while running targets the start of the range when nothing has been recited. And a scroll of his own suspends auto-follow for 4 s: `touchstart`/`touchmove`/`pointerdown`/`wheel` and any scroll whose position differs from the one the page last set. The watch is attached at session start, so his very first touch counts even before the first paint.
+- Real Chrome, full hizb: auto-follow reads follow=4,9,19,39,59,79,119,159 with scrollTop 0→684→1526→2138 (monotonic). He scrolls to 0: four more partials leave it at 0, then after 4.6 s it resumes and follows again. He scrolls ahead to 1500 first: four partials leave it at 1500, then it returns to the word he is actually on (145), never to the range start. On v17.20 the same driver reads follow=0 and top=0 for every single step.
+- Regressions: Fatiha 5/5, flicker 0 violations, mistake mark stable, end screen 6+1 red, tab return identical, full-hizb scroll-back identical, end screen byte-identical after re-render, pause keeps its 5, microphone cap still 3 opens.
