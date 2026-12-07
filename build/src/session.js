@@ -158,7 +158,7 @@ function load(){
 function setMsg(t){ $('msg').textContent=t; }
 
 /* ---------- diagnostics (opt-in from settings) ---------- */
-let diagRaw='',diagN=0,diagErr='',diagMiss='',diagStale=0;
+let diagRaw='',diagN=0,diagErr='',diagMiss='',diagStale=0,diagDup=0,diagDrop=0,diagCat=0;
 /* «listening but nothing has arrived yet» is its own state, so a slow start never looks like a hang */
 let waiting=false;
 function setWaiting(v){v=!!v;if(waiting===v)return;waiting=v;if(running)setUI()}
@@ -171,7 +171,7 @@ function dgReset(){dgTimes=[];dgStartAt=performance.now();dgLastAt=0;dgGapSum=0;
   dgPaintSum=0;dgPaintN=0;dgBatchN=0;dgBatchMax=0;dgLastTok=0;dgPartN=0;
   /* every line of the panel describes this session: what an earlier session heard must never sit
      there as «آخر ما سمع» while the live session has heard nothing */
-  diagRaw='';diagN=0;diagErr='';diagMiss='';diagStale=0}
+  diagRaw='';diagN=0;diagErr='';diagMiss='';diagStale=0;diagDup=0;diagDrop=0;diagCat=0}
 function dgPartN_in10(){const now=performance.now();let n=0;for(let i=dgTimes.length-1;i>=0;i--){if(now-dgTimes[i]>10000)break;n++}return n}
 function diagShow(){const el=$('diag');if(!el)return;el.style.display=SET.diag?'block':'none';diagUpd()}
 function diagUpd(){
@@ -187,6 +187,7 @@ function diagUpd(){
  const dmi=$('dgMic');if(dmi)dmi.textContent=micNote||'—';
  const dem=$('dgEmpty');if(dem)dem.textContent=String(recEmptyN);
  const ds=$('dgStale');if(ds)ds.textContent=String(diagStale);
+ const ddp=$('dgDup');if(ddp)ddp.textContent=String(diagDup)+' / '+String(diagDrop)+' / '+String(diagCat);
  const drb=$('dgReb');if(drb)drb.textContent=micRebuildNote||'لا يوجد';
  const dm=$('dgMiss');if(dm)dm.textContent=diagMiss||'لا يوجد';
  const now=performance.now();
@@ -440,26 +441,66 @@ function dupTail(toks,consumed){
 }
 /* ri = e.resultIndex: the first result that changed in this event. Items before it are results
    the recognizer has already delivered, so only the items from ri on carry new speech. */
+/* a chunk of two or more tokens that is word for word a run of words already consumed */
+function dupRun(toks,consumed){
+  const n=toks.length;if(n<2||!consumed||consumed.length<n)return -1;
+  outer:for(let s=consumed.length-n;s>=0;s--){
+    for(let j=0;j<n;j++)if(consumed[s+j]!==toks[j])continue outer;
+    return s;
+  }
+  return -1;
+}
+/* the words expected next at the pointer: a chunk that is the next thing to say is new speech,
+   never a re-delivery, even when the same words also appeared earlier in the passage */
+function nextMatches(chunk){
+  if(!words||!st)return false;
+  const n=Math.min(chunk.length,6);
+  if(!n||st.pos+n>words.length)return false;
+  for(let j=0;j<n;j++){const w=words[st.pos+j];if(!w||best([chunk[j]],w.n)<0.8)return false}
+  return true;
+}
 function mergeSegs(base,fresh,ri){
   if(!fresh.length)return base||fresh;
-  const from=(typeof ri==='number'&&ri>0)?ri:0;
-  if(from<fresh.length||from===0){
-    const chunk=[];for(const sg of fresh){if((sg.idx||0)>=from){const a0=sg.alts[0]||[];for(const t of a0)chunk.push(t)}}
-    if(chunk.length>=2&&st&&st.cur>0){
-      /* after a restart the transcript handed to this recognizer lives in the base, not in segs */
-      const prev=segs.length?segs:(base||[]);
-      const consumed=flatOf(prev).slice(0,st.cur).map(t=>t.c[0]);
-      if(dupTail(chunk,consumed)){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}
-        /* keep the transcript exactly as it was: the base when this event arrived right after a
-           restart, otherwise the list already in segs */
-        return prev.length?prev:fresh}
+  let merged;
+  if(!base||!base.length)merged=fresh;
+  else{
+    const n=Math.min(3,base.length,fresh.length);let same=true;
+    for(let i=0;i<n;i++){const a=(base[i].alts[0]||[]).join(' '),b=(fresh[i].alts[0]||[]).join(' ');if(a!==b){same=false;break}}
+    if(same&&fresh.length>=base.length)merged=fresh;
+    else{
+      /* the recognizer re-heard the beginning of the transcript it was handed: keep one copy */
+      let k=0;
+      while(k<fresh.length&&k<base.length&&(base[k].alts[0]||[]).join(' ')===(fresh[k].alts[0]||[]).join(' '))k++;
+      if(k>0){diagCat++;try{if(SET.diag)diagUpd()}catch(_){}}
+      merged=base.concat(fresh.slice(k));
     }
   }
-  if(!base||!base.length)return fresh;
-  const n=Math.min(3,base.length,fresh.length);let same=true;
-  for(let i=0;i<n;i++){const a=(base[i].alts[0]||[]).join(' '),b=(fresh[i].alts[0]||[]).join(' ');if(a!==b){same=false;break}}
-  if(same&&fresh.length>=base.length)return fresh;
-  return base.concat(fresh);
+  /* A chunk of two or more tokens that repeats words already consumed is a re-delivery, and
+     applying it would credit words he has not said yet. Two things keep that check from doing
+     damage: it never fires when the chunk is also the next thing to say (al-Baqarah 1:3 opens
+     «الرحمن الرحيم», words 8-9, which also sit in 1:1 — dropping those froze the session at
+     word 8), and a rejection never leaves the stream unable to advance: the repeated tokens are
+     marked consumed instead of being thrown away. */
+  if(st&&st.cur>0&&fresh.length){
+    const from=(typeof ri==='number'&&ri>0)?ri:0;
+    const chunk=[];for(const sg of fresh){if((sg.idx||0)>=from){const a0=sg.alts[0]||[];for(const t of a0)chunk.push(t)}}
+    if(chunk.length>=2){
+      const prev=segs.length?segs:(base||[]);
+      const consumed=flatOf(prev).slice(0,st.cur).map(t=>t.c[0]);
+      const at=dupRun(chunk,consumed);
+      /* how far back the repeated run sits: a re-heard tail is a phrase away, a phrase from
+         earlier in the passage is far back — and that is the case that credits words he has not
+         said yet (2:47 opens with 2:40's words). */
+      /* the only thing that may reject is a chunk that is NOT what he should say next: rejecting
+         a chunk that matches the next words costs him a real word, and at 8-9 (al-Baqarah 1:3
+         opening with 1:1's words) it froze the whole session */
+      if(at>=0&&!nextMatches(chunk)){
+        diagDup++;try{if(SET.diag)diagUpd()}catch(_){}
+        st.cur=flatOf(merged).length;   /* never leave the stream unable to advance */
+      }
+    }
+  }
+  return merged;
 }
 function ayStart(i){let k=i;while(k>0&&words[k-1].ay===words[i].ay&&words[k-1].sura===words[i].sura)k--;return k}
 
@@ -558,12 +599,12 @@ function onWords(){
        2. a chunk that ends on the word we just consumed, while the word we are waiting for is
           different, and that carries no token beyond the cursor, is the previous ayah arriving late. */
   if(all.length&&st&&st.pos>0){
-    if(all.length<st.cur){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}return}
+    if(all.length<st.cur){diagStale++;diagDrop++;try{if(SET.diag)diagUpd()}catch(_){}return}
     const lastT=all[all.length-1];
     const behind=words[st.pos-1], ahead=words[Math.min(st.pos,words.length-1)];
     if(behind&&ahead&&all.length<=st.cur+1&&
        best(lastT.c,behind.n)>=0.98&&best(lastT.c,ahead.n)<0.90){
-      diagStale++;try{if(SET.diag)diagUpd()}catch(_){}return
+      diagStale++;diagDrop++;try{if(SET.diag)diagUpd()}catch(_){}return
     }
   }
   const posB=st.pos;
