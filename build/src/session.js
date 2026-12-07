@@ -165,7 +165,7 @@ function load(){
     st.pos=Math.min(p0,words.length);tent=st.pos;
   }
   firstTryOk=0; sessStart=0;
-  setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
+  setPend(null,true); $('rep').style.display='none'; if(!sameRange)errCardHide();
   setMsg(''); $('msg').classList.remove('pz');
   clearSaved(); savedPos=-1;
   const tv=$('view-tasmee'); if(tv)tv.scrollTop=0;
@@ -441,7 +441,7 @@ function render(){
     e.preventDefault();seekToWord(i);
   })}}
   /* the written correction stays only while it is still the word he is on */
-  if(showErr>=0&&st&&st.pos>showErr){showErr=-1;const _eb=$('errbox');if(_eb)_eb.style.display='none'}
+  if(showErr>=0&&st&&st.pos>showErr){showErr=-1}
   let html='';
   const follow=followIdx();
   const pageMode=(selMode==='page'&&SET.riwaya==='hafs');
@@ -566,6 +566,12 @@ function ayStart(i){let k=i;while(k>0&&words[k-1].ay===words[i].ay&&words[k-1].s
 
 /* ---------- error handling (self-correcting feedback) ---------- */
 function wHere(w){return (w&&w.ay===0)?'البسملة':'الآية '+(w?w.ay:'')}
+/* «الإشعار يبقى ثابت لغايه ما أحركه أنا»: once the card is up it stays exactly as written until
+   he swipes it away or a new mistake replaces its content. Nothing else hides it and nothing
+   swaps its text: not a partial, not the mic resuming, not a session tick, not a repaint, not a
+   scroll, not the pointer moving on. A transient status goes to the message line under it. */
+let errCardOn=false;
+function errCardHide(){errCardOn=false;const eb=$('errbox');if(eb)eb.style.display='none'}
 function errBox(w, said, kind){
   const eb=$('errbox');
   const correct='«'+w.t+'»';
@@ -573,7 +579,7 @@ function errBox(w, said, kind){
     (said? ' — أنت قلت <span class="said">«'+said+'»</span>' : ' — يبدو أنك تخطيتها أو نسيتها')+'</div>'+
     '<div class="fix">'+(autoPlay?'🔊 سيشتغل الآن صوت الشيخ من هذا الموضع — استمع ثم ردّد خلفه وأكمل من نفس الكلمة.'
       :'🔊 اضغط «من الكلمة» لتسمع الشيخ من هذا الموضع، ردّد خلفه، ثم أكمل من نفس الكلمة.')+'</div>';
-  eb.style.display='block';
+  eb.style.display='block';errCardOn=true;
 }
 let errAudioTok=0;
 function handleErr(r){
@@ -617,12 +623,10 @@ function handleErr(r){
     errAudioTok++;
     if(guard)clearTimeout(guard);
     if(ok){
-      showErr=-1;$('errbox').style.display='none';render();setMsg('تابع من كلمة «'+w.t+'»');
+      showErr=-1;render();setMsg('تابع من كلمة «'+w.t+'»');
     }else{
-      const fx=$('errbox').querySelector('.fix');
-      if(fx)fx.innerHTML='🔊 الصوت غير متاح الآن — اضغط «من الكلمة» للمحاولة مرة أخرى، ثم أكمل من نفس الكلمة.';
       setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
-      setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح');
+      setMsg('الصوت غير متاح الآن — اضغط «من الكلمة» أو اضغط على الكلمة نفسها لتسمعها');
     }
     resetSpeech();resumeMic(120);
   };
@@ -667,7 +671,7 @@ function bindErrSwipe(){
     if(!dragging){reset();return}
     const far=Math.abs(dx)>40;
     if(far){eb.classList.add('swiping');eb.style.transform='translateX('+(dx>0?120:-120)+'%)';
-      setTimeout(()=>{eb.style.display='none';reset()},110);
+      setTimeout(()=>{errCardHide();reset()},110);
     }else{eb.classList.add('swiping');reset()}
   };
   if(window.PointerEvent){
@@ -707,7 +711,7 @@ function seekToWord(i){
   if(!running&&!paused){startSession()}
   else{paused=false;running=true;busy=false;restoreOffer=false}
   errAudioTok++;lastErrIdx=-1;showErr=-1;errWord=false;
-  try{$('errbox').style.display='none'}catch(_){}
+  /* the card stays: a tap moves the pointer, it does not dismiss what he has not read yet */
   setPend(null,true);stopAudio();
   st.pos=i;st.cur=0;tent=i;
   /* from this word on, nothing counts as recited yet: he is starting again here */
@@ -1101,7 +1105,7 @@ function finish(){
   ended=true;
   stallStop();
   running=false;busy=false;paused=false;restoreOffer=false;resumeSeq++;stopFollow();killRec();stopAudio();setPend(null,true);syncWake();
-  showErr=-1;$('errbox').style.display='none';  /* the report lists the mistakes; the box must not linger under it */
+  showErr=-1;errCardHide();  /* the session is over and the report takes the screen: the one time the card goes without his swipe */
   clearSaved();savedPos=-1;
   // persist report
   if(words.length){
@@ -1190,7 +1194,7 @@ function setUI(){
 function startSession(){
   if(paused){resumeSession();return}
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
-  stopAudio();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
+  stopAudio();errCardHide();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
   resetSpeech();dgReset();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();
   ensureScrollWatch();   /* his first touch must count, even before the first paint */
   startRec();

@@ -6,7 +6,7 @@ document.querySelectorAll('#tabs button').forEach(b=>{
     document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
     document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id===b.dataset.v));
     $('actions').style.display=(b.dataset.v==='view-tasmee')?'':'none';
-    if(b.dataset.v!=='view-tasmee')$('errbox').style.display='none';
+    if(b.dataset.v!=='view-tasmee')errCardHide();
     if(e.isTrusted&&b.dataset.v==='view-tasmee'&&!running&&!paused&&sessMode!=='normal'){
       sessMode='normal';testHidden=false;assistAllowed=true;
       /* a finished session keeps its screen: the words he recited stay revealed and his
@@ -437,14 +437,14 @@ $('btnListenWord').onclick=()=>{
   const sm=wordStartMs(sw,ay,j0,cnt);
   setMsg('استمع…');
   playOneAyah(sw,ay,(ok)=>{
-    if(ok){showErr=-1;setPend(null);$('errbox').style.display='none';render();setMsg(paused?pauseMsg():(okT?'تابع من كلمة «'+(words[st.pos]?words[st.pos].t:'')+'»':'أعد الآية من أولها'))}
-    else{const fx=$('errbox').querySelector('.fix');if(fx)fx.innerHTML='🔊 الصوت غير متاح الآن — تحقق من الإنترنت أو نزّل السورة من الإعدادات، ثم اضغط «من الكلمة» مرة أخرى.';setMsg('تعذر تشغيل الصوت — الصحيح «'+((words[st.pos]||{}).t||'')+'»')}
+    if(ok){showErr=-1;setPend(null);render();setMsg(paused?pauseMsg():(okT?'تابع من كلمة «'+(words[st.pos]?words[st.pos].t:'')+'»':'أعد الآية من أولها'))}
+    else{setMsg('تعذر تشغيل الصوت — تحقق من الإنترنت أو نزّل السورة من الإعدادات، ثم اضغط على الكلمة نفسها')}
     if(!paused){resetSpeech();resumeMic(700)}
   },sm);
 };
 $('stopaud').onclick=()=>{
   const wasErr=showErr>=0;stopAudio();setPend(null);
-  if(running&&busy){showErr=-1;$('errbox').style.display='none';render();setMsg(wasErr?(errWord?'تابع من الكلمة المعلّمة':'أعد الآية من أولها'):'');resetSpeech();resumeMic(700)}
+  if(running&&busy){showErr=-1;render();setMsg(wasErr?(errWord?'تابع من الكلمة المعلّمة':'أعد الآية من أولها'):'');resetSpeech();resumeMic(700)}
 };
 
 /* ---------- boot ---------- */
