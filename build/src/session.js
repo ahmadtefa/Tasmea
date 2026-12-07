@@ -32,6 +32,8 @@ let seen=[];
 /* the furthest word this session has shown, and the last time his own finger scrolled:
    the screen follows the words, but never over his hand. */
 let seenMax=-1, userScrollAt=0, progScrollTop=-1, scrollWatch=false;
+let errKeys={};            /* ayah key -> has a mistake, so the strip never rescans errCount */
+let stripCur=null;
 /* smooth follow: the screen glides towards the word he is on instead of jumping to it */
 let followRaf=null, followTarget=null;
 let paused=false, restoreOffer=false, saveTimer=null, savedPos=-1;
@@ -137,7 +139,7 @@ function load(){
   /* a different range is a different session: what he recited before must not sit on new words.
      The same range re-rendered (tab return, a re-layout) keeps it. */
   {const rk=wordsKey();if(rk!==lastRangeKey){sessMap=Object.create(null);lastRangeKey=rk}}
-  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); seen=words.map(()=>false); seenMax=-1; errCount=[]; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
+  st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); seen=words.map(()=>false); seenMax=-1; errCount=[]; errKeys={}; stripCur=null; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
   firstTryOk=0; sessStart=0;
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
   setMsg(''); $('msg').classList.remove('pz');
@@ -182,28 +184,31 @@ function renderStrip(){
   words.forEach((w,i)=>{ const k=w.sura+':'+w.ay; if(k!==last){ays.push({k,i,sura:w.sura,ay:w.ay}); last=k;} });
   ays.forEach((a,idx)=>{
     const d=document.createElement('div'); d.className='seg'; d.dataset.k=a.k; d.title=sname(a.sura)+(a.ay?' '+a.ay:' — البسملة');
+    d.dataset.i0=String(a.i);
+    const nx=ays[idx+1];
+    d.dataset.i1=String((nx?nx.i:words.length)-1);
     el.appendChild(d);
   });
 }
-function updStrip(){
+function updStrip(changed){
   const segsEl=$('strip').children;
-  let lastAy=null;
-  const ayState={};
-  const errKeys={};
-  for(let e=0;e<errCount.length;e++)errKeys[errCount[e].sura+':'+errCount[e].ay]=1;
-  for(let i=0;i<words.length;i++){
-    const w=words[i],k=w.sura+':'+w.ay;
-    const a=ayState[k]||(ayState[k]={done:true,err:!!errKeys[k]});
-    if(!rev[i] && i>=st.pos) a.done=false;
-  }
+  const cw=words[Math.min(st.pos,words.length-1)];
+  const curKey=cw?(cw.sura+':'+cw.ay):null;
+  const showDone=(running||busy||paused||st.pos>=words.length);
+  const curOn=!!(cw&&(running||busy||paused));
   for(const seg of segsEl){
-    const a=ayState[seg.dataset.k]; if(!a) continue;
-    seg.classList.toggle('done', a.done && (running||busy||paused||st.pos>=words.length));
-    seg.classList.toggle('err', a.err);
+    const k=seg.dataset.k;
+    /* only the segments that could have changed: the ones whose words were repainted, the one
+       that was current and the one that is current now. Everything else is left alone. */
+    if(changed&&!changed[k]&&k!==curKey&&k!==stripCur)continue;
+    const i0=+seg.dataset.i0||0, i1=(seg.dataset.i1!==undefined?+seg.dataset.i1:words.length-1);
+    let done=true;
+    for(let i=i0;i<=i1;i++){if(!rev[i]&&i>=st.pos){done=false;break}}
+    seg.classList.toggle('done', done&&showDone);
+    seg.classList.toggle('err', !!errKeys[k]);
+    seg.classList.toggle('cur', !!(curOn&&k===curKey));
   }
-  // current
-  const cw=words[Math.min(st.pos, words.length-1)];
-  for(const seg of segsEl) seg.classList.toggle('cur', !!(cw && seg.dataset.k===cw.sura+':'+cw.ay && (running||busy||paused)));
+  stripCur=curKey;
   updAcc(); updStats();
 }
 function updAcc(){
@@ -320,15 +325,28 @@ function scrollFollow(follow){
 }
 /* repaint only: the spans already exist, so a partial result touches a handful of class names
    instead of rebuilding every word of the range (a hizb is 1232 words) */
+let dirtyLo=Infinity, dirtyHi=-1, prevFollow=-2;
+function markRange(a,b){
+  if(a>b){const t=a;a=b;b=t}
+  if(a<dirtyLo)dirtyLo=a;
+  if(b>dirtyHi)dirtyHi=b;
+}
 function paint(){
   if(!wEls||wEls.length!==words.length||wShow!==showErr){render();return}
   const follow=followIdx();
-  for(let i=0;i<wEls.length;i++){
-    const c=wordClass(i,showErr,follow);
-    if(wCls[i]!==c){wCls[i]=c;wEls[i].className=c}
+  if(follow!==prevFollow)markRange(prevFollow<0?follow:prevFollow,follow);
+  const lo=Math.max(0,dirtyLo), hi=Math.min(words.length-1,dirtyHi);
+  const changed={};
+  if(hi>=lo){
+    for(let i=lo;i<=hi;i++){
+      const c=wordClass(i,showErr,follow);
+      if(wCls[i]!==c){wCls[i]=c;wEls[i].className=c}
+      const w=words[i];if(w)changed[w.sura+':'+w.ay]=1;
+    }
   }
+  dirtyLo=Infinity;dirtyHi=-1;prevFollow=follow;
   scrollFollow(follow);
-  updStrip();
+  updStrip(changed);
 }
 function render(){
   /* the written correction stays only while it is still the word he is on */
@@ -367,6 +385,7 @@ function render(){
   wEls=[].slice.call(document.querySelectorAll('#text .w'));
   wCls=wEls.map(e=>e.className);
   wShow=showErr;
+  dirtyLo=Infinity;dirtyHi=-1;prevFollow=follow;
   scrollFollow(follow);
   updStrip();
 }
@@ -405,6 +424,7 @@ function handleErr(r){
   diagMiss='«'+w.t+'» ← «'+(r.said||(r.kind||'؟'))+'»';try{if(SET.diag)diagUpd()}catch(_){}
   if(!repeat){
     errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null,idx:i});
+    errKeys[w.sura+':'+w.ay]=1;
     logMistake(SET.riwaya, w.sura+1, w.ay, w.t, r.kind==='wrong'?r.said:null);
   }
   const k=ayStart(i),j0=i-k;
@@ -503,14 +523,14 @@ function onWords(){
   const finToks=[];for(const t of all){if(!t.fin)break;finToks.push(t)}
   const hasInterim=all.length>finToks.length;
   const evs=step(st,finToks,!hasInterim);
-  for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;markWord(words[ev.idx],1);if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
+  for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;markWord(words[ev.idx],1);markRange(ev.idx,ev.idx);if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
   if(st.pos>posB){lastProg=Date.now();stallRestarts=0;hideStall()}
   if(showErr>=0&&rev[showErr]){showErr=-1;setPend(null)}
   if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
   const sim2=clone(st);const ev2=step(sim2,all,false);
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
   /* whatever this hypothesis showed as recited stays recited */
-  if(tent>st.pos)for(let k=st.pos;k<tent&&k<seen.length;k++){seen[k]=true;if(k>seenMax)seenMax=k}
+  if(tent>st.pos){for(let k=st.pos;k<tent&&k<seen.length;k++){seen[k]=true;if(k>seenMax)seenMax=k}markRange(st.pos,tent-1)}
   if(tent>lastTent){lastTent=tent;lastProg=Date.now();stallRestarts=0;hideStall()}
   paint();
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
@@ -753,6 +773,7 @@ function tryRestore(raw){
   seenMax=-1;for(let i=0;i<seen.length;i++)if(seen[i])seenMax=i;
   showErr=(o.showErr!=null&&o.showErr>=0&&o.showErr<words.length)?o.showErr:-1;
   errCount=Array.isArray(o.errCount)?o.errCount:[];
+  errKeys={};for(let e=0;e<errCount.length;e++)errKeys[errCount[e].sura+':'+errCount[e].ay]=1;
   pendPlay=o.pend||null;lastStall=o.last||null;updLW();
   paused=true;running=false;busy=false;restoreOffer=true;
   setMsg('كمّل من حيث وقفت: '+(curWord()?'كلمة «'+curWord().t+'» في '+wHere(curWord()):'آخر كلمة'));

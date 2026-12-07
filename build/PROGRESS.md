@@ -287,3 +287,11 @@ Audit numbers on v17.22 said 506 of 1208 interim partials were dropped by the gu
   after — stale 0, every partial changed the screen, gaps med 45 / p90 52 / p99 67 / max 187 ms, best() calls 2 at every position.
 - Intent kept, tested: a repeat of already-consumed words is treated as stale (position unchanged, no false mistake), while a genuine repeat inside the passage («الرَّحْمَٰنِ» at 2 and again at 8) advances normally.
 - Regressions: Fatiha 5/5, correction-clip counts unchanged, monotonic reveal 0 violations, mistake mark stable, end screen 6+1 red, pause keeps its 5.
+
+## v17.24 / sw tasmee-v17-46 — paint is O(changed), and the highlight stops lagging (Dec 7, 16:24)
+- `paint()` used to recompute the class of every span (1208-1232) and `updStrip()` rescanned every word and segment on every partial. Now a dirty range is tracked from the reveal events and from the cursor's movement, and only those spans are recomputed; the strip keeps each segment's word range and touches only the segments whose words were repainted plus the one that was and is current. `errKeys` is kept in step with `errCount` so the strip never rescans the mistake list.
+- The background transition on `.w` went from 250 ms to 70 ms: at 250 ms the highlight faded in a quarter second after the word was already readable, on every word.
+- Measured in real Chrome, same harness, full hizb, 1232 words, one final partial per word at 40 ms:
+  average paint per partial at 10% / 50% / 90% of the range: 1.00 / 0.97 / 1.04 ms → 0.28 / 0.23 / 0.22 ms; worst paint 11.3 → 4.2 ms; word gaps med 44 → 43, p90 50 → 50, p99 62 → 56, max 111 → 110 ms; stale 0, every partial paints, all 1232 revealed.
+- Equivalence: the strip's class strings are identical between v17.23 and v17.24 across a full scenario (start, four utterances with a mistake, three partials, إنهاء).
+- Regressions: Fatiha 5/5, correction clips unchanged, monotonic reveal 0 violations, end screen 6+1 red, tab return identical, range change clean, pause keeps its 5.
