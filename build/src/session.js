@@ -168,7 +168,10 @@ function setWaiting(v){v=!!v;if(waiting===v)return;waiting=v;if(running)setUI()}
 let dgTimes=[],dgStartAt=0,dgLastAt=0,dgGapSum=0,dgGapN=0,dgGapMax=0,dgPaintSum=0,dgPaintN=0,
     dgBatchN=0,dgBatchMax=0,dgLastTok=0,dgPartN=0;
 function dgReset(){dgTimes=[];dgStartAt=performance.now();dgLastAt=0;dgGapSum=0;dgGapN=0;dgGapMax=0;
-  dgPaintSum=0;dgPaintN=0;dgBatchN=0;dgBatchMax=0;dgLastTok=0;dgPartN=0}
+  dgPaintSum=0;dgPaintN=0;dgBatchN=0;dgBatchMax=0;dgLastTok=0;dgPartN=0;
+  /* every line of the panel describes this session: what an earlier session heard must never sit
+     there as «آخر ما سمع» while the live session has heard nothing */
+  diagRaw='';diagN=0;diagErr='';diagMiss='';diagStale=0}
 function dgPartN_in10(){const now=performance.now();let n=0;for(let i=dgTimes.length-1;i>=0;i--){if(now-dgTimes[i]>10000)break;n++}return n}
 function diagShow(){const el=$('diag');if(!el)return;el.style.display=SET.diag?'block':'none';diagUpd()}
 function diagUpd(){
@@ -697,8 +700,10 @@ function startRec(){
   if(recStallN>=3)recStallN=0;   /* a deliberate new attempt starts the count over */
   /* the shim in the Android shell can start and then never answer: after 8s with no result at all,
      say so instead of claiming «يسمعك الآن» forever */
-  setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';if(recStallN<3)setMsg('لم يصل أي صوت من الميكروفون — تأكد من السماح للميكروفون');try{if(SET.diag)diagUpd()}catch(_){}
-    try{if(window.__tasmeeApp)showOpenChrome(true)}catch(_){}}},8000);
+  setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';try{if(SET.diag)diagUpd()}catch(_){}
+    /* silence only blames the microphone when the recognizer never even reported listening */
+    if(!r._started){if(recStallN<3)setMsg('لم يصل أي صوت من الميكروفون — تأكد من السماح للميكروفون');
+      try{if(window.__tasmeeApp)showOpenChrome(true)}catch(_){}}}},8000);
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
   /* the shell ends and reopens the recognizer by itself at every breath, and that new listen is
      real progress: without this the page counted a healthy quiet session as a dead microphone */
