@@ -645,24 +645,24 @@ function handleErr(r){
    marked on the word, the pointer does not move, the pending correction stays pending, and the
    next mistake shows the card again. */
 let errSwipeBound=false;
+/* One gesture family for every surface he uses. A finger on Android WebView, a mouse on the
+   Windows build and a real browser drag all raise POINTER events; only older WebViews raise
+   touch events alone. Listening to touch only made the card impossible to swipe anywhere else,
+   so pointer events drive it when the platform has them and touch is the fallback. */
 function bindErrSwipe(){
   const eb=$('errbox');if(!eb||errSwipeBound)return;errSwipeBound=true;
-  let x0=0,y0=0,dx=0,dragging=false,horizontal=false;
-  const reset=()=>{eb.classList.remove('swiping');eb.style.transform='';dx=0;dragging=false;horizontal=false};
-  eb.addEventListener('touchstart',e=>{
-    if(!e.touches||e.touches.length!==1)return;
-    x0=e.touches[0].clientX;y0=e.touches[0].clientY;dx=0;dragging=true;horizontal=false;
-    eb.classList.remove('swiping');
-  },{passive:true});
-  eb.addEventListener('touchmove',e=>{
-    if(!dragging||!e.touches||e.touches.length!==1)return;
-    const ax=e.touches[0].clientX-x0, ay=e.touches[0].clientY-y0;
+  let x0=0,y0=0,dx=0,dragging=false,horizontal=false,pid=null;
+  const reset=()=>{eb.classList.remove('swiping');eb.style.transform='';dx=0;dragging=false;horizontal=false;pid=null};
+  const start=(x,y)=>{x0=x;y0=y;dx=0;dragging=true;horizontal=false;eb.classList.remove('swiping')};
+  const move=(x,y,e)=>{
+    if(!dragging)return;
+    const ax=x-x0, ay=y-y0;
     if(!horizontal){
       if(Math.abs(ay)>Math.abs(ax)&&Math.abs(ay)>8){dragging=false;reset();return}  /* he is scrolling */
       if(Math.abs(ax)>10)horizontal=true;
     }
-    if(horizontal){dx=ax;eb.style.transform='translateX('+dx+'px)';if(e.cancelable)e.preventDefault()}
-  },{passive:false});
+    if(horizontal){dx=ax;eb.style.transform='translateX('+dx+'px)';if(e&&e.cancelable)e.preventDefault()}
+  };
   const end=()=>{
     if(!dragging){reset();return}
     const far=Math.abs(dx)>40;
@@ -670,8 +670,27 @@ function bindErrSwipe(){
       setTimeout(()=>{eb.style.display='none';reset()},110);
     }else{eb.classList.add('swiping');reset()}
   };
-  eb.addEventListener('touchend',end);
-  eb.addEventListener('touchcancel',()=>reset());
+  if(window.PointerEvent){
+    eb.addEventListener('pointerdown',e=>{
+      if(e.pointerType==='mouse'&&e.button!==0)return;
+      pid=e.pointerId;start(e.clientX,e.clientY);
+      try{eb.setPointerCapture(e.pointerId)}catch(_){}
+    },{passive:true});
+    eb.addEventListener('pointermove',e=>{if(pid!==null&&e.pointerId!==pid)return;move(e.clientX,e.clientY,e)},{passive:false});
+    eb.addEventListener('pointerup',e=>{if(pid!==null&&e.pointerId!==pid)return;end()});
+    eb.addEventListener('pointercancel',()=>reset());
+  }else{
+    eb.addEventListener('touchstart',e=>{
+      if(!e.touches||e.touches.length!==1)return;
+      start(e.touches[0].clientX,e.touches[0].clientY);
+    },{passive:true});
+    eb.addEventListener('touchmove',e=>{
+      if(!e.touches||e.touches.length!==1)return;
+      move(e.touches[0].clientX,e.touches[0].clientY,e);
+    },{passive:false});
+    eb.addEventListener('touchend',end);
+    eb.addEventListener('touchcancel',()=>reset());
+  }
 }
 function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)return;busy=false;if(running)startRec()},ms)}
 
