@@ -393,9 +393,36 @@ function render(){
 function resetSpeech(){segs=[];segsBase=null;st.cur=0;tent=st.pos;prevAllKey='';prevCur=-1;clearTimeout(errTimer);errTimer=null}
 /* soft reset for recognizer restarts: keep the consumed pointer st.cur and hand the old transcript to the new recognizer session, so the word index only ever advances */
 function softResetSpeech(){if(segs.length)segsBase=segs.slice();segs=[];tent=st.pos;prevAllKey='';prevCur=-1;clearTimeout(errTimer);errTimer=null}
-function mergeSegs(base,fresh){
+/* A chunk of two or more tokens that is word for word a run of words already consumed is a
+   re-delivery (a restarted session re-hearing its own tail), not new speech: applying it would
+   credit words he has not said yet. Single tokens are never checked, so a repeated word —
+   «الرحمن الرحيم» twice, 530 such places in the first hizb — still advances exactly as before. */
+function dupRun(toks,consumed){
+  const n=toks.length;if(n<2||!consumed||consumed.length<n)return false;
+  outer:for(let s=consumed.length-n;s>=0;s--){
+    for(let j=0;j<n;j++)if(consumed[s+j]!==toks[j])continue outer;
+    return true;
+  }
+  return false;
+}
+/* ri = e.resultIndex: the first result that changed in this event. Items before it are results
+   the recognizer has already delivered, so only the items from ri on carry new speech. */
+function mergeSegs(base,fresh,ri){
+  if(!fresh.length)return base||fresh;
+  const from=(typeof ri==='number'&&ri>0)?ri:0;
+  if(from<fresh.length||from===0){
+    const chunk=[];for(const sg of fresh){if((sg.idx||0)>=from){const a0=sg.alts[0]||[];for(const t of a0)chunk.push(t)}}
+    if(chunk.length>=2&&st&&st.cur>0){
+      /* after a restart the transcript handed to this recognizer lives in the base, not in segs */
+      const prev=segs.length?segs:(base||[]);
+      const consumed=flatOf(prev).slice(0,st.cur).map(t=>t.c[0]);
+      if(dupRun(chunk,consumed)){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}
+        /* keep the transcript exactly as it was: the base when this event arrived right after a
+           restart, otherwise the list already in segs */
+        return prev.length?prev:fresh}
+    }
+  }
   if(!base||!base.length)return fresh;
-  if(!fresh.length)return base;
   const n=Math.min(3,base.length,fresh.length);let same=true;
   for(let i=0;i<n;i++){const a=(base[i].alts[0]||[]).join(' '),b=(fresh[i].alts[0]||[]).join(' ');if(a!==b){same=false;break}}
   if(same&&fresh.length>=base.length)return fresh;
@@ -481,7 +508,8 @@ function handleErr(r){
 function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)return;busy=false;if(running)startRec()},ms)}
 
 /* ---------- flatten recognized segments (from v15) ---------- */
-function flat(){const out=[];segs.forEach(sg=>{const a0=sg.alts[0]||[];for(let j=0;j<a0.length;j++){const c=[a0[j]];sg.alts.slice(1).forEach(al=>{if(al.length===a0.length){if(al[j])c.push(al[j])}else c.push(al.join(''))});out.push({c,fin:sg.fin})}});return out}
+function flatOf(list){const out=[];(list||[]).forEach(sg=>{const a0=sg.alts[0]||[];for(let j=0;j<a0.length;j++){const c=[a0[j]];sg.alts.slice(1).forEach(al=>{if(al.length===a0.length){if(al[j])c.push(al[j])}else c.push(al.join(''))});out.push({c,fin:sg.fin})}});return out}
+function flat(){return flatOf(segs)}
 
 function onWords(){
   if(busy)return;clearTimeout(errTimer);errTimer=null;
@@ -589,21 +617,23 @@ function stallStop(){clearInterval(stallTimer);stallTimer=null;hideStall()}
 /* read a speech result list defensively: an Android shim may hand us a plain object, a single
    result, or alternatives without .transcript — any of which used to yield zero tokens */
 function readResults(e){
-  const out=[];const RL=e&&e.results;if(!RL)return out;
+  const out=[];const RL=e&&e.results;if(!RL)return {items:out,ri:0};
   let items=[];
   if(typeof RL.length==='number'&&RL.length>0){for(let i=0;i<RL.length;i++)items.push(RL[i])}
   else if(Array.isArray(RL))items=RL.slice();
   else{const ks=Object.keys(RL).filter(k=>/^\d+$/.test(k)).sort((a,b)=>+a-+b);for(const k of ks)items.push(RL[k])}
   if(!items.length&&(RL.transcript!==undefined||typeof RL==='string'))items=[RL];
-  for(const R of items){
+  for(let ii=0;ii<items.length;ii++){
+    const R=items[ii];
     if(R===undefined||R===null)continue;
     const alts=[];const nalt=(typeof R.length==='number'&&R.length>0)?R.length:1;
     for(let k=0;k<nalt;k++){const alt=R[k]||R;const tx=(alt&&alt.transcript!==undefined)?alt.transcript:alt;
       if(typeof tx!=='string'||!tx)continue;
       const t=tx.split(/\s+/).map(norm).filter(Boolean);if(t.length)alts.push(t)}
-    if(alts.length)out.push({alts,fin:!!(R.isFinal!==undefined?R.isFinal:R.final)});
+    if(alts.length)out.push({alts,fin:!!(R.isFinal!==undefined?R.isFinal:R.final),idx:ii});
   }
-  return out;
+  const ri=(e&&typeof e.resultIndex==='number'&&e.resultIndex>0)?e.resultIndex:0;
+  return {items:out,ri:ri};
 }
 /* ---------- recognition lifecycle (from v15) ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -621,9 +651,9 @@ function startRec(){
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();
    try{
-    const fresh=readResults(e);
+    const rd=readResults(e);const fresh=rd.items;
     diagN=fresh.reduce((n,r)=>n+((r.alts[0]||[]).length),0);diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
-    segs=mergeSegs(r._base,fresh);
+    segs=mergeSegs(r._base,fresh,rd.ri);
     onWords();
    }catch(err){ /* a throw in the word path must never silence the session */
     diagErr=(err&&err.message?err.message:String(err));

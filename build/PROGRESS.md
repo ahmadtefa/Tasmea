@@ -288,6 +288,15 @@ Audit numbers on v17.22 said 506 of 1208 interim partials were dropped by the gu
 - Intent kept, tested: a repeat of already-consumed words is treated as stale (position unchanged, no false mistake), while a genuine repeat inside the passage («الرَّحْمَٰنِ» at 2 and again at 8) advances normally.
 - Regressions: Fatiha 5/5, correction-clip counts unchanged, monotonic reveal 0 violations, mistake mark stable, end screen 6+1 red, pause keeps its 5.
 
+## v17.25 / sw tasmee-v17-47 — a chunk of words already recited cannot be credited twice (Dec 7, 16:50)
+- The auditor measured one real hole in v17.23's guard: at a word boundary where two ayahs open with the same phrase (2:40 and 2:47 both open «يا بني إسرائيل اذكروا»), a late 4-word chunk of the words from 2:40 was applied to the words at 2:47 — four spans went .ok, seenMax 695 → 699, no rejection.
+- The signal is the one the shell already sends: `e.resultIndex`, the first result that changed in the event. `readResults` now returns `{items, ri}` and tags every item with its own list index; `mergeSegs(base,fresh,ri)` takes the new speech as the items from `ri` on. A chunk of two or more tokens that is word for word a run of tokens already consumed is a re-delivery and is dropped — `segs` is left exactly as it was (the base when the event arrives right after a restart). Single tokens are never checked, so a repeated word still advances.
+- Proof, first hizb = 1208 words, recognizer restarting every 15 words (55 restarts), the auditor's shape (bare 4-word event, no resultIndex, right after softReset+startRec):
+  v17.24 at word 696: tent 696 → 700, seenMax 695 → 699, ok spans 696 → 700, diagStale 0 (accepted).
+  v17.25 at word 696: tent 696, seenMax 695, ok spans 696, diagStale +2 (rejected twice, by the new check and by the v17.23 guard), and the walk then continues to 1208/1208 with 0 mistakes.
+  Genuine recitation is untouched: full hizb walked forward, pos 1208/1208, rev 1208, diagStale 0, 0 mistakes, at both 1 word and 20 words per delivery.
+- Regressions green on v17.25: Fatiha merge/dagger/revise 29/29, drop stops at 2 by design, flicker 0 violations, beeps 1/1, 0/0, 1/2, endsnap, pause, errword, scrollback (1232 words), strip equivalence byte-identical, stale_test outcomes identical to v17.24 (staleDelta 2 vs 1 — the new check fires on the same event).
+
 ## v17.24 / sw tasmee-v17-46 — paint is O(changed), and the highlight stops lagging (Dec 7, 16:24)
 - `paint()` used to recompute the class of every span (1208-1232) and `updStrip()` rescanned every word and segment on every partial. Now a dirty range is tracked from the reveal events and from the cursor's movement, and only those spans are recomputed; the strip keeps each segment's word range and touches only the segments whose words were repainted plus the one that was and is current. `errKeys` is kept in step with `errCount` so the strip never rescans the mistake list.
 - The background transition on `.w` went from 250 ms to 70 ms: at 250 ms the highlight faded in a quarter second after the word was already readable, on every word.
