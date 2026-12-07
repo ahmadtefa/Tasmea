@@ -159,6 +159,14 @@ function setMsg(t){ $('msg').textContent=t; }
 
 /* ---------- diagnostics (opt-in from settings) ---------- */
 let diagRaw='',diagN=0,diagErr='',diagMiss='',diagStale=0;
+/* delivery timing for the diag panel: how often the recognizer actually hands us a result, how
+   far apart they are, how long the page takes from receiving one to having painted it, and how
+   many words a single delivery carries. Counters only - nothing here changes behaviour. */
+let dgTimes=[],dgStartAt=0,dgLastAt=0,dgGapSum=0,dgGapN=0,dgGapMax=0,dgPaintSum=0,dgPaintN=0,
+    dgBatchN=0,dgBatchMax=0,dgLastTok=0,dgPartN=0;
+function dgReset(){dgTimes=[];dgStartAt=performance.now();dgLastAt=0;dgGapSum=0;dgGapN=0;dgGapMax=0;
+  dgPaintSum=0;dgPaintN=0;dgBatchN=0;dgBatchMax=0;dgLastTok=0;dgPartN=0}
+function dgPartN_in10(){const now=performance.now();let n=0;for(let i=dgTimes.length-1;i>=0;i--){if(now-dgTimes[i]>10000)break;n++}return n}
 function diagShow(){const el=$('diag');if(!el)return;el.style.display=SET.diag?'block':'none';diagUpd()}
 function diagUpd(){
  if(!SET.diag)return;const el=$('diag');if(!el||el.style.display==='none')return;
@@ -175,6 +183,12 @@ function diagUpd(){
  const ds=$('dgStale');if(ds)ds.textContent=String(diagStale);
  const drb=$('dgReb');if(drb)drb.textContent=micRebuildNote||'لا يوجد';
  const dm=$('dgMiss');if(dm)dm.textContent=diagMiss||'لا يوجد';
+ const now=performance.now();
+ const rt=$('dgRate');if(rt){const span=Math.min(10000,now-dgStartAt);
+   rt.textContent=span>800?((dgPartN_in10()*1000/span).toFixed(1)+' / ث'):'—'}
+ const gp=$('dgGap');if(gp)gp.textContent=dgGapN?((dgGapSum/dgGapN).toFixed(0)+' / '+dgGapMax.toFixed(0)+' مللي ثانية'):'—';
+ const pt=$('dgPaint');if(pt)pt.textContent=dgPaintN?((dgPaintSum/dgPaintN).toFixed(1)+' مللي ثانية'):'—';
+ const bt=$('dgBatch');if(bt)bt.textContent=dgBatchN?(dgBatchN+' — أكبرها '+dgBatchMax+' كلمة'):'0';
 }
 
 /* ---------- rendering ---------- */
@@ -616,6 +630,24 @@ function stallStop(){clearInterval(stallTimer);stallTimer=null;hideStall()}
 
 /* read a speech result list defensively: an Android shim may hand us a plain object, a single
    result, or alternatives without .transcript — any of which used to yield zero tokens */
+/* delivery counters for the diag panel (counters only, no effect on the word path) */
+function dgCount(t0,fresh){
+  try{
+    const t1=performance.now();
+    dgPaintSum+=t1-t0;dgPaintN++;
+    if(!dgStartAt)dgStartAt=t1;
+    if(dgLastAt){const g=t1-dgLastAt;
+      /* a gap longer than five seconds is a pause or a restart, not a slow delivery */
+      if(g<5000){dgGapSum+=g;dgGapN++;if(g>dgGapMax)dgGapMax=g}}
+    dgLastAt=t1;
+    dgTimes.push(t1);while(dgTimes.length&&t1-dgTimes[0]>10000)dgTimes.shift();
+    const d=diagN-dgLastTok;
+    if(d>1){dgBatchN++;if(d>dgBatchMax)dgBatchMax=d}
+    if(d!==0)dgLastTok=diagN;   /* a restart hands us a shorter list: resync, never go negative */
+    if(!fresh.length||!fresh[fresh.length-1].fin)dgPartN++;
+    if(SET.diag)diagUpd();
+  }catch(_){}
+}
 function readResults(e){
   const out=[];const RL=e&&e.results;if(!RL)return {items:out,ri:0};
   let items=[];
@@ -651,10 +683,12 @@ function startRec(){
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();
    try{
+    const t0=performance.now();
     const rd=readResults(e);const fresh=rd.items;
     diagN=fresh.reduce((n,r)=>n+((r.alts[0]||[]).length),0);diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
     segs=mergeSegs(r._base,fresh,rd.ri);
     onWords();
+    dgCount(t0,fresh);
    }catch(err){ /* a throw in the word path must never silence the session */
     diagErr=(err&&err.message?err.message:String(err));
     try{setMsg('خطأ داخلي — افتح لوحة التشخيص من الإعدادات');diagUpd()}catch(_){}
@@ -934,7 +968,7 @@ function startSession(){
   if(paused){resumeSession();return}
   if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
   stopAudio();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
-  resetSpeech();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();
+  resetSpeech();dgReset();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();
   ensureScrollWatch();   /* his first touch must count, even before the first paint */
   startRec();
   stallKick();lastTent=st.pos;

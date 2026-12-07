@@ -288,6 +288,15 @@ Audit numbers on v17.22 said 506 of 1208 interim partials were dropped by the gu
 - Intent kept, tested: a repeat of already-consumed words is treated as stale (position unchanged, no false mistake), while a genuine repeat inside the passage («الرَّحْمَٰنِ» at 2 and again at 8) advances normally.
 - Regressions: Fatiha 5/5, correction-clip counts unchanged, monotonic reveal 0 violations, mistake mark stable, end screen 6+1 red, pause keeps its 5.
 
+## v17.26 / sw tasmee-v17-48 — the diag panel now measures the recognizer's own cadence (Dec 7, 18:40)
+- Four readouts, only inside تشخيص and only when it is on, from counters in the result handler. No behaviour change: the guard, the reveal, the follow and the audio path are untouched.
+  - نتائج في الثانية: deliveries inside the last 10 seconds divided by the measured span.
+  - الفاصل بين النتائج: mean / worst gap between consecutive deliveries in this session (a gap over 5 s is a pause or a restart, not a slow delivery, and is skipped).
+  - من الاستلام إلى الرسم: mean time from the onresult entry to the end of onWords (paint included).
+  - دفعات بأكثر من كلمة: how many deliveries carried more than one new word, and the largest such batch.
+- Measured on a stub delivering one partial every 100 ms for 1.2 s and then one 5-word batch: rate 7.5 / ث, gap 102 / 105 ms, paint 1.2 ms, batch 1 — أكبرها 5 كلمة; panel hidden with diag off, shown with it on (412x915 screenshot).
+- Regressions unchanged: flicker 0 violations, Fatiha perfect/plain/merge/dagger/revise 29/29 and drop 2/29 by design, strip byte-identical, full hizb 1208/1208 with 0 stale and 0 mistakes.
+
 ## v17.25 / sw tasmee-v17-47 — a chunk of words already recited cannot be credited twice (Dec 7, 16:50)
 - The auditor measured one real hole in v17.23's guard: at a word boundary where two ayahs open with the same phrase (2:40 and 2:47 both open «يا بني إسرائيل اذكروا»), a late 4-word chunk of the words from 2:40 was applied to the words at 2:47 — four spans went .ok, seenMax 695 → 699, no rejection.
 - The signal is the one the shell already sends: `e.resultIndex`, the first result that changed in the event. `readResults` now returns `{items, ri}` and tags every item with its own list index; `mergeSegs(base,fresh,ri)` takes the new speech as the items from `ri` on. A chunk of two or more tokens that is word for word a run of tokens already consumed is a re-delivery and is dropped — `segs` is left exactly as it was (the base when the event arrives right after a restart). Single tokens are never checked, so a repeated word still advances.
