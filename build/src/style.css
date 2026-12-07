@@ -79,7 +79,8 @@ select,input{font-size:calc(16px*var(--fs,1));font-family:Tahoma,Arial,sans-seri
 #heard{font-size:calc(15px*var(--fs,1));color:var(--dim);min-height:calc(22px*var(--ts,1));margin-top:6px}
 #msg{font-size:calc(15px*var(--fs,1));color:var(--msg-fg);min-height:calc(22px*var(--ts,1));margin:6px 2px;font-weight:600}
 #msg.pz{color:var(--red)}
-#errbox{position:fixed;left:0;right:0;bottom:calc(196px*var(--ts,1));z-index:62;max-width:740px;margin:0 auto;width:calc(100% - 20px);box-shadow:0 4px 16px #0005;background:var(--errbox-bg);border:1.5px solid var(--red);border-radius:12px;padding:8px 10px;font-size:calc(15px*var(--fs,1));line-height:1.8;display:none}
+#errbox{position:fixed;left:0;right:0;bottom:calc(196px*var(--ts,1));z-index:62;max-width:740px;margin:0 auto;width:calc(100% - 20px);box-shadow:0 4px 16px #0005;background:var(--errbox-bg);border:1.5px solid var(--red);border-radius:12px;padding:8px 10px;font-size:calc(15px*var(--fs,1));line-height:1.8;display:none;touch-action:pan-y}
+#errbox.swiping{transition:transform .12s linear;will-change:transform}
 #errbox .said{color:var(--red);font-weight:700}
 #errbox .right{color:var(--ok);font-weight:700}
 #errbox .fix{font-size:calc(13.5px*var(--fs,1));color:var(--dim)}

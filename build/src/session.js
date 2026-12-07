@@ -137,9 +137,33 @@ function load(){
   }
   buildWords();
   /* a different range is a different session: what he recited before must not sit on new words.
-     The same range re-rendered (tab return, a re-layout) keeps it. */
-  {const rk=wordsKey();if(rk!==lastRangeKey){sessMap=Object.create(null);lastRangeKey=rk}}
+     The same range re-rendered (tab return, a re-layout, a settings touch) keeps it. */
+  const rk=wordsKey(), sameRange=(rk===lastRangeKey);
+  if(!sameRange){sessMap=Object.create(null);lastRangeKey=rk}
+  /* v17.31: a re-render of the same range is a repaint, not a reset. Rebuilding the word list
+     used to put the pointer back at 0 while sessMap kept the recited words painted, so the app
+     announced the first word of the hizb as «الصحيح» while the screen showed him 40 words in.
+     A live session keeps its own arrays — the word list is identical for the same range — and a
+     session whose arrays no longer fit is rebuilt from sessMap instead of from zero. */
+  const keep=!!(sameRange&&(running||paused)&&st&&rev.length===words.length);
+  const orev=keep?rev.slice():null, oseen=keep?seen.slice():null, oseenMax=keep?seenMax:-1,
+        oerr=keep?errCount.slice():null, opos=keep?st.pos:0, oshow=keep?showErr:-1,
+        ocur=keep?st.cur:0;
   st=mk(words.map(w=>w.n),buildFlags()); rev=words.map(()=>false); seen=words.map(()=>false); seenMax=-1; errCount=[]; errKeys={}; stripCur=null; tent=0; showErr=-1; wordTimes=[]; lastErrIdx=-1;
+  if(keep){
+    rev=orev;seen=oseen;seenMax=oseenMax;errCount=oerr;st.pos=Math.min(opos,words.length);tent=st.pos;
+    st.cur=ocur;showErr=oshow;
+    for(let e=0;e<errCount.length;e++)errKeys[errCount[e].sura+':'+errCount[e].ay]=1;
+  }else if(sameRange&&(running||paused)){
+    let last=-1;
+    for(let i=0;i<words.length;i++){
+      const mk0=sessMap[wid(words[i])];
+      if(mk0===1){rev[i]=true;seen[i]=true;last=i}
+    }
+    seenMax=last;
+    let p0=0;while(p0<words.length&&rev[p0])p0++;
+    st.pos=Math.min(p0,words.length);tent=st.pos;
+  }
   firstTryOk=0; sessStart=0;
   setPend(null,true); $('rep').style.display='none'; $('errbox').style.display='none';
   setMsg(''); $('msg').classList.remove('pz');
@@ -240,9 +264,15 @@ function updStrip(changed){
    accuracy ring both read this, so the number can never disagree with the words on screen. */
 function creditedN(){
   let n=0;for(let i=0;i<words.length;i++){
-    const w=words[i];
-    if(rev[i]||seen[i]||(w&&sessMap[wid(w)]===1))n++;
+    if(rev[i]||seen[i])n++;
   }
+  return n;
+}
+/* words this range already carries from an earlier session. They stay painted — he can see how
+   far he had got — but they are not this session's progress and are never counted as it. */
+function prevN(){
+  let n=0;for(let i=0;i<words.length;i++){const w=words[i];
+    if(!(rev[i]||seen[i])&&w&&sessMap[wid(w)]===1)n++;}
   return n;
 }
 /* words the session has actually committed: rev alone. The counter above is deliberately as
@@ -263,6 +293,7 @@ function updAcc(){
 function updStats(){
   const said=creditedN();
   const com=committedN();
+  const prev=prevN();
   const now=performance.now();
   if(com!==comN){comN=com;comAt=now}
   /* results are arriving but nothing has been committed for 8 s: the screen can look green while
@@ -271,10 +302,11 @@ function updStats(){
   const arriving=(lastResultAt&&Date.now()-lastResultAt<=4000);
   const frozen=(running&&said-com>=5&&arriving&&(now-comAt>=8000));
   const drift=frozen?(' — مثبت '+com+' فقط'):'';
+  const before=prev?(' — سابقًا '+prev):'';
   const p=parts[0];
   $('headstats').textContent = (sessMode==='review'&&parts.length>1)
-    ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+drift)
-    : (scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+drift);
+    ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+before+drift)
+    : (scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+before+drift);
 }
 
 /* one word's classes: the live session state plus what this session already recited */
@@ -298,7 +330,7 @@ function followIdx(){
   const at=Math.max(seenMax,st.pos);
   return Math.min(Math.max(at,0),words.length-1);
 }
-let wEls=null,wCls=null,wShow=null;
+let wEls=null,wCls=null,wShow=null,textTapBound=false;
 /* he must be able to look back at the first ayahs without the page pulling him forward again:
    any scroll of his own suspends auto-follow for a few seconds, and a programmatic scroll is
    told apart from his by comparing with the position we last set. */
@@ -400,6 +432,14 @@ function paint(){
   updStrip(changed);
 }
 function render(){
+  /* «أدوس على الكلمة اللي وقفت عليها فيبدأ منها الشيخ»: one tap on any word is the way to move
+     the session there, so the listener must exist whatever the session state is. */
+  bindErrSwipe();
+  if(!textTapBound){const tx=$('text');if(tx){textTapBound=true;tx.addEventListener('click',e=>{
+    let t=e.target;while(t&&t!==tx&&!(t.classList&&t.classList.contains('w')))t=t.parentNode;
+    if(!t||t===tx)return;const i=+(t.getAttribute('data-i'));if(isNaN(i))return;
+    e.preventDefault();seekToWord(i);
+  })}}
   /* the written correction stays only while it is still the word he is on */
   if(showErr>=0&&st&&st.pos>showErr){showErr=-1;const _eb=$('errbox');if(_eb)_eb.style.display='none'}
   let html='';
@@ -412,7 +452,7 @@ function render(){
   // group words by ayah
   const groups=[];let cur=null;
   words.forEach((w,i)=>{if(!cur||cur.ay!==w.ay||cur.sura!==w.sura){cur={sura:w.sura,ay:w.ay,items:[]};groups.push(cur)}cur.items.push({w,i})});
-  const wordSpan=(w,i)=>'<span class="'+wordClass(i,showErr,follow)+'">'+w.t+'</span> ';
+  const wordSpan=(w,i)=>'<span class="'+wordClass(i,showErr,follow)+'" data-i="'+i+'">'+w.t+'</span> ';
   let prevSura=-1;
   groups.forEach(g=>{
     const s1=g.sura+1;
@@ -599,7 +639,78 @@ function handleErr(r){
   setMsg((okT?'توقفت عند كلمة «'+w.t+'» في '+wHere(w):'غلطت في '+wHere(w))+'، استمع ثم تابع من كلمتك');
   playOneAyah(w.sura,w.ay,afterAudio,smStart);
 }
+/* ---------- the correction card can be swiped away ---------- */
+/* «ممكن أنا بصباعي أشيلها يمين أو شمال... أشيل الإشعارات اللي بتطلع لي بسبب الغلط عشان أبص على
+   الكلام بعدها»: a swipe in either direction hides the card and nothing else. The mistake stays
+   marked on the word, the pointer does not move, the pending correction stays pending, and the
+   next mistake shows the card again. */
+let errSwipeBound=false;
+function bindErrSwipe(){
+  const eb=$('errbox');if(!eb||errSwipeBound)return;errSwipeBound=true;
+  let x0=0,y0=0,dx=0,dragging=false,horizontal=false;
+  const reset=()=>{eb.classList.remove('swiping');eb.style.transform='';dx=0;dragging=false;horizontal=false};
+  eb.addEventListener('touchstart',e=>{
+    if(!e.touches||e.touches.length!==1)return;
+    x0=e.touches[0].clientX;y0=e.touches[0].clientY;dx=0;dragging=true;horizontal=false;
+    eb.classList.remove('swiping');
+  },{passive:true});
+  eb.addEventListener('touchmove',e=>{
+    if(!dragging||!e.touches||e.touches.length!==1)return;
+    const ax=e.touches[0].clientX-x0, ay=e.touches[0].clientY-y0;
+    if(!horizontal){
+      if(Math.abs(ay)>Math.abs(ax)&&Math.abs(ay)>8){dragging=false;reset();return}  /* he is scrolling */
+      if(Math.abs(ax)>10)horizontal=true;
+    }
+    if(horizontal){dx=ax;eb.style.transform='translateX('+dx+'px)';if(e.cancelable)e.preventDefault()}
+  },{passive:false});
+  const end=()=>{
+    if(!dragging){reset();return}
+    const far=Math.abs(dx)>40;
+    if(far){eb.classList.add('swiping');eb.style.transform='translateX('+(dx>0?120:-120)+'%)';
+      setTimeout(()=>{eb.style.display='none';reset()},110);
+    }else{eb.classList.add('swiping');reset()}
+  };
+  eb.addEventListener('touchend',end);
+  eb.addEventListener('touchcancel',()=>reset());
+}
 function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)return;busy=false;if(running)startRec()},ms)}
+
+/* ---------- tap a word: the session moves there and the shaikh starts from that word ---------- */
+/* He asked for this in his own words: he taps the word he stopped on, the shaikh recites from
+   that word — not from the top of the ayah, not from the top of the range — and he carries on
+   from it. It is also the way back after a mistake, so it works in every state: running, paused,
+   finished, or before a session has started. */
+function seekToWord(i){
+  if(!words.length||!st)return;
+  i=Math.max(0,Math.min(words.length-1,i));
+  const w=words[i];if(!w)return;
+  ended=false;endPos=0;
+  if(!running&&!paused){startSession()}
+  else{paused=false;running=true;busy=false;restoreOffer=false}
+  errAudioTok++;lastErrIdx=-1;showErr=-1;errWord=false;
+  try{$('errbox').style.display='none'}catch(_){}
+  setPend(null,true);stopAudio();
+  st.pos=i;st.cur=0;tent=i;
+  /* from this word on, nothing counts as recited yet: he is starting again here */
+  for(let k=i;k<words.length;k++){rev[k]=false;seen[k]=false}
+  seenMax=i-1;
+  const k0=ayStart(i),j0=i-k0;
+  let cnt=0;while(k0+cnt<words.length&&words[k0+cnt].ay===w.ay&&words[k0+cnt].sura===w.sura)cnt++;
+  const sm=wordStartMs(w.sura,w.ay,j0,cnt);
+  lastAct=Date.now();lastProg=Date.now();stallRestarts=0;
+  saveState();render();renderStrip();setUI();
+  const go=()=>{if(!running)return;resetSpeech();resumeMic(300)};
+  if(!autoPlay||!assistAllowed){
+    setMsg('من كلمة «'+w.t+'» في '+wHere(w)+' — تابع من هنا');
+    busy=true;killRec();go();return;
+  }
+  setMsg('من كلمة «'+w.t+'» في '+wHere(w)+' — يقرأ الشيخ منها ثم تابع');
+  busy=true;killRec();
+  playOneAyah(w.sura,w.ay,(ok)=>{
+    if(!ok)setMsg('الصوت غير متاح الآن — تابع أنت من كلمة «'+w.t+'»');
+    go();
+  },sm);
+}
 
 /* ---------- flatten recognized segments (from v15) ---------- */
 function flatOf(list){const out=[];(list||[]).forEach(sg=>{const a0=sg.alts[0]||[];for(let j=0;j<a0.length;j++){const c=[a0[j]];sg.alts.slice(1).forEach(al=>{if(al.length===a0.length){if(al[j])c.push(al[j])}else c.push(al.join(''))});out.push({c,fin:sg.fin})}});return out}
@@ -876,7 +987,10 @@ window.hearAyah=(suraIdx,ay)=>{ if(!assistAllowed&&sessMode==='final')return; li
 
 /* listen-from-word */
 let pendPlay=null, lastStall=null;
-function updLW(){const b=$('btnListenWord');if(!b)return;const on=!!(pendPlay||lastStall)&&(hasTimings()||true);b.disabled=!on;b.style.opacity=on?'1':'.45';
+/* «من الكلمة» may stay, but it must never be the thing that refuses to work when he needs it:
+   it is enabled for the whole session, and without a pending correction it does the same thing
+   a tap on the word does — start the shaikh at the word he is on. */
+function updLW(){const b=$('btnListenWord');if(!b)return;const on=!!(running||paused)&&words.length>0;b.disabled=!on;b.style.opacity=on?'1':'.45';
   b.classList.toggle('hidden', !(running||paused)); }
 function setPend(v,clr){pendPlay=v;if(v)lastStall=v;if(clr)lastStall=null;updLW()}
 

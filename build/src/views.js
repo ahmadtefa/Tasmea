@@ -427,7 +427,10 @@ $('stallRetry').onclick=()=>{
   setMsg('أعد من كلمة «'+(w?w.t:'')+'»');
 };
 $('btnListenWord').onclick=()=>{
-  const ps=pendPlay||lastStall;if(!ps||!(running||paused))return;
+  const ps=pendPlay||lastStall;
+  /* no pending correction: act on the word he is standing on, exactly like a tap on it */
+  if(!ps){if(running||paused)seekToWord(st.pos);return}
+  if(!(running||paused))return;
   const ay=ps.ay,j0=ps.j0,okT=ps.okT,sw=ps.sura;
   busy=true;killRec();stopAudio();
   let cnt=0;for(let k=0;k<words.length;k++){if(words[k].sura===sw&&words[k].ay===ay)cnt++}
