@@ -159,6 +159,9 @@ function setMsg(t){ $('msg').textContent=t; }
 
 /* ---------- diagnostics (opt-in from settings) ---------- */
 let diagRaw='',diagN=0,diagErr='',diagMiss='',diagStale=0;
+/* «listening but nothing has arrived yet» is its own state, so a slow start never looks like a hang */
+let waiting=false;
+function setWaiting(v){v=!!v;if(waiting===v)return;waiting=v;if(running)setUI()}
 /* delivery timing for the diag panel: how often the recognizer actually hands us a result, how
    far apart they are, how long the page takes from receiving one to having painted it, and how
    many words a single delivery carries. Counters only - nothing here changes behaviour. */
@@ -225,15 +228,25 @@ function updStrip(changed){
   stripCur=curKey;
   updAcc(); updStats();
 }
+/* a word is credited when the page paints it green: recited now (rev), seen in this hypothesis
+   (seen), or recited in an earlier session over the same range (sessMap). The counter and the
+   accuracy ring both read this, so the number can never disagree with the words on screen. */
+function creditedN(){
+  let n=0;for(let i=0;i<words.length;i++){
+    const w=words[i];
+    if(rev[i]||seen[i]||(w&&sessMap[wid(w)]===1))n++;
+  }
+  return n;
+}
 function updAcc(){
   const total=words.length; if(!total){ $('accPct').textContent='—'; $('ringFg').style.strokeDashoffset=100.5; return; }
-  const said=Math.max(st.pos, tent);
+  const said=creditedN();
   const pct = said>0 ? Math.round(100*(said-errCount.length)/said) : 100;
   $('accPct').textContent = said>0 ? pct+'٪' : '—';
   $('ringFg').style.strokeDashoffset = 100.5*(1-Math.max(0,Math.min(1,pct/100)));
 }
 function updStats(){
-  const said=Math.max(st.pos,tent);
+  const said=creditedN();
   const p=parts[0];
   $('headstats').textContent = (sessMode==='review'&&parts.length>1)
     ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':''))
@@ -411,13 +424,16 @@ function softResetSpeech(){if(segs.length)segsBase=segs.slice();segs=[];tent=st.
    re-delivery (a restarted session re-hearing its own tail), not new speech: applying it would
    credit words he has not said yet. Single tokens are never checked, so a repeated word —
    «الرحمن الرحيم» twice, 530 such places in the first hizb — still advances exactly as before. */
-function dupRun(toks,consumed){
+/* Only the tail counts. A restarted recognizer re-hears the end of what he just said, so its
+   first chunk repeats the LAST tokens already consumed — that is the re-delivery signature, and
+   it is the only one. A chunk that repeats a phrase from earlier in the passage is not evidence
+   of anything: «يا أيها الذين آمنوا» opens many ayahs, and «يا بني إسرائيل اذكروا» opens both
+   2:40 and 2:47, so those words are dropped only when they are the words he has just said. */
+function dupTail(toks,consumed){
   const n=toks.length;if(n<2||!consumed||consumed.length<n)return false;
-  outer:for(let s=consumed.length-n;s>=0;s--){
-    for(let j=0;j<n;j++)if(consumed[s+j]!==toks[j])continue outer;
-    return true;
-  }
-  return false;
+  const o=consumed.length-n;
+  for(let j=0;j<n;j++)if(consumed[o+j]!==toks[j])return false;
+  return true;
 }
 /* ri = e.resultIndex: the first result that changed in this event. Items before it are results
    the recognizer has already delivered, so only the items from ri on carry new speech. */
@@ -430,7 +446,7 @@ function mergeSegs(base,fresh,ri){
       /* after a restart the transcript handed to this recognizer lives in the base, not in segs */
       const prev=segs.length?segs:(base||[]);
       const consumed=flatOf(prev).slice(0,st.cur).map(t=>t.c[0]);
-      if(dupRun(chunk,consumed)){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}
+      if(dupTail(chunk,consumed)){diagStale++;try{if(SET.diag)diagUpd()}catch(_){}
         /* keep the transcript exactly as it was: the base when this event arrived right after a
            restart, otherwise the list already in segs */
         return prev.length?prev:fresh}
@@ -615,8 +631,11 @@ function stallKick(){
     if(!running||busy||paused){lastAct=Date.now();lastProg=Date.now();return}
     if(!st||st.pos>=words.length)return;
     const now=Date.now(), quiet=now-lastAct;
-    if(quiet>SIL_MS){          /* nothing arriving at all: a listening problem — re-arm the mic on every silent episode, and only blame the mic after two failed restarts */
+    if(quiet>SIL_MS){          /* nothing arriving at all */
       stallRestarts++;lastAct=now;lastProg=now;lastTent=st.pos;
+      /* a recognizer that is listening and simply has nothing to report must not be reopened:
+         each reopen is an audible microphone-open in his ear for no reason */
+      if(rec&&rec._started){showStall('silent');return}
       try{killRec()}catch(_){}softResetSpeech();try{startRec()}catch(_){}
       if(stallRestarts>=3&&quiet>QUIET_MS)showStall('silent');
       return;
@@ -681,7 +700,12 @@ function startRec(){
   setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';if(recStallN<3)setMsg('لم يصل أي صوت من الميكروفون — تأكد من السماح للميكروفون');try{if(SET.diag)diagUpd()}catch(_){}
     try{if(window.__tasmeeApp)showOpenChrome(true)}catch(_){}}},8000);
   r.lang='ar-SA';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
-  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();
+  /* the shell ends and reopens the recognizer by itself at every breath, and that new listen is
+     real progress: without this the page counted a healthy quiet session as a dead microphone */
+  r._started=false;
+  r.onstart=()=>{r._started=true;lastResultAt=Date.now();lastAct=Date.now();recStallN=0;
+    micNote='يستمع — محاولة '+recStarts;try{if(SET.diag)diagUpd()}catch(_){}};
+  r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();if(waiting){waiting=false;setUI()}
    try{
     const t0=performance.now();
     const rd=readResults(e);const fresh=rd.items;
@@ -947,7 +971,7 @@ function finish(){
 function setUI(){
   const bM=$('btnMain'),t=$('btnMainTxt'),bP=$('btnPause'),bS=$('btnStop'),m=$('msg');
   if(running){
-    bM.classList.add('rec');t.textContent='● يسمعك الآن…';
+    bM.classList.add('rec');t.textContent=waiting?'● أستمع… لم يصل شيء بعد':'● يسمعك الآن…';
     bP.classList.remove('hidden');bP.textContent='⏸ إيقاف مؤقت';
     bS.classList.remove('hidden');m.classList.remove('pz');
   }else if(paused){
@@ -1031,7 +1055,7 @@ setInterval(()=>{
   if(!busy&&!paused){
     const quiet=lastResultAt?Date.now()-lastResultAt:0;
     if(!rec){lastAct=Date.now();try{startRec()}catch(_){}}
-    else if(quiet>12000){
+    else if(quiet>12000&&!rec._started){
       recStallN++;
       micNote='لا نتيجة منذ '+Math.round(quiet/1000)+' ث — إعادة تشغيل الميكروفون';
       micRebuildNote='×'+recStallN+' — آخرها بعد '+Math.round(quiet/1000)+' ث بلا نتيجة';
@@ -1052,7 +1076,10 @@ setInterval(()=>{
       }
       try{killRec()}catch(_){}
       try{startRec()}catch(_){}
-    } else if(quiet>4000){
+    } else if(quiet>5000){
+      /* a recognizer that reported listening and has nothing to say is quiet, not dead: no
+         microphone reopen, no blame, just a plain «waiting» state that clears on the first word */
+      if(rec._started)setWaiting(true);
       micNote='يستمع — محاولة '+recStarts+' — بلا نتائج '+Math.round(quiet/1000)+' ث';
       try{if(SET.diag)diagUpd()}catch(_){}
     }
