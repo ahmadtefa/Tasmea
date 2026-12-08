@@ -583,6 +583,19 @@ function errBox(w, said, kind){
 }
 let errAudioTok=0;
 function handleErr(r){
+  /* The pointer must never sit behind the words this session has already shown as recited. When
+     it does (a stale saved pointer, a rebuilt session, a late result from before a restart) the
+     app named a word he passed long ago — at ayah 84 of hizb 13 it named the range's first word
+     — and played the correction clip from there. Move him to the first word not yet recited and
+     carry on: no card, no error counted, the microphone stays open. */
+  let lastRev=-1;for(let k=words.length-1;k>=0;k--){if(rev[k]){lastRev=k;break}}
+  if(r.idx>=0&&r.idx<lastRev){
+    let p=r.idx;while(p<words.length&&rev[p])p++;
+    st.pos=Math.min(p,words.length);st.cur=0;tent=st.pos;showErr=-1;lastErrIdx=-1;errWord=false;setPend(null,true);
+    render();
+    if(words[st.pos])setMsg('تابع من كلمة «'+words[st.pos].t+'» في '+wHere(words[st.pos]));
+    return;
+  }
   busy=true;killRec();stopAudio();
   const i=r.idx,w=words[i];showErr=i;markWord(w,2);
   /* the same word is still pending: never sound it twice, never count it twice */
@@ -1076,6 +1089,9 @@ function tryRestore(raw){
   if(o.rev.length!==words.length||o.pos>=words.length)return false;
   st.pos=o.pos;tent=st.pos;st.cur=0;rev=o.rev.map(x=>!!x);seen=rev.slice();
   seenMax=-1;for(let i=0;i<seen.length;i++)if(seen[i])seenMax=i;
+  /* the pointer can never come back behind the words the saved state says he recited */
+  let pr=0;while(pr<words.length&&rev[pr])pr++;
+  if(pr>st.pos){st.pos=pr;tent=pr}
   showErr=(o.showErr!=null&&o.showErr>=0&&o.showErr<words.length)?o.showErr:-1;
   errCount=Array.isArray(o.errCount)?o.errCount:[];
   errKeys={};for(let e=0;e<errCount.length;e++)errKeys[errCount[e].sura+':'+errCount[e].ay]=1;
