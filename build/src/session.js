@@ -761,6 +761,25 @@ function flat(){return flatOf(segs)}
 
 function onWords(){
   if(busy)return;clearTimeout(errTimer);errTimer=null;
+  /* «مش عايز يرجعني لكلمة عديتها»: when the delivery ends with two or more tokens that are all
+     words he has already passed, the recognizer is re-hearing its own tail (a restart, or the
+     shell re-sending a final). It is not speech and it is not a mistake: drop it before the
+     matcher can turn it into one. This is the path the auditor measured — a far-back chunk was
+     rejected as a duplicate and still counted a mistake, played a clip and closed the mic. */
+  if(st&&st.pos>1){
+    const allP=flat();
+    const nP=Math.min(5,allP.length);
+    if(nP>=2){
+      let past=0;
+      for(let q=allP.length-1;q>=allP.length-nP;q--){
+        const cP=allP[q].c;let found=false;
+        for(let k=Math.max(0,st.pos-80);k<st.pos-1;k++){if(ok(cP,words[k].n)){found=true;break}}
+        if(!found)break;
+        past++;
+      }
+      if(past>=2){diagStale++;return}
+    }
+  }
   if(lastErrIdx>=0&&(rev[lastErrIdx]||st.pos>lastErrIdx))lastErrIdx=-1;
   const all=flat();
   /* A late chunk that belongs to words already passed (the previous ayah) must never be applied
@@ -962,6 +981,8 @@ function startRec(){
    r._dead=true;
    if(!running||busy)return;
    recErrN++;const d=Math.min(20000,700*Math.pow(2,Math.min(recErrN,5)));
+   /* a deaf window he cannot see looks like the app ignoring him: say how long the wait is */
+   if(d>=2000&&running)try{setMsg('انقطع الاتصال بالتعرف على الكلام — أعيد المحاولة بعد '+arD(Math.round(d/1000))+' ث، تابع القراءة')}catch(_){}
    setTimeout(()=>{if(running&&!busy&&rec===r){softResetSpeech();startRec()}},d);
   };
   try{r.start()}
