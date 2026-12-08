@@ -546,8 +546,11 @@ function mergeSegs(base,fresh,ri){
      word 8), and a rejection never leaves the stream unable to advance: the repeated tokens are
      marked consumed instead of being thrown away. */
   if(st&&st.cur>0&&fresh.length){
-    const from=(typeof ri==='number'&&ri>0)?ri:0;
-    const chunk=[];for(const sg of fresh){if((sg.idx||0)>=from){const a0=sg.alts[0]||[];for(const t of a0)chunk.push(t)}}
+    /* only the tokens past the cursor can be a re-delivery: a growing partial that starts at the
+       ayah opening repeats words he has already been credited with, and reading the whole partial
+       as the chunk made the guard eat the new word that followed them («إِنَّ اللَّهَ»: «إِنَّ»
+       consumed, «اللَّهَ» swallowed, and the next word carded as a mistake). */
+    const chunk=flatOf(merged).slice(st.cur).map(t=>t.c[0]);
     if(chunk.length>=2){
       const prev=segs.length?segs:(base||[]);
       const consumed=flatOf(prev).slice(0,st.cur).map(t=>t.c[0]);
@@ -819,22 +822,31 @@ function onWords(){
     }
   }
   const posB=st.pos;
+  const finToks=[];for(const t of all){if(!t.fin)break;finToks.push(t)}
+  const hasInterim=all.length>finToks.length;
   let newFin=0;for(const t of all){if(!t.fin)break;newFin++}
   // recognizer revised its earlier tokens: resync the consumed pointer instead of waiting on tokens that will never come again
   const allKey=all.map(t=>t.c[0]).join('\u0001');
   if(st.cur>0&&prevAllKey){
     const prev=prevAllKey.split('\u0001');
-    let changed=prev.length<st.cur;
-    for(let i=0;i<st.cur&&i<prev.length&&!changed;i++)if(prev[i]!==all[i].c[0])changed=true;
-    if(changed){st.cur=0;tent=st.pos}
+    let i0=-1;
+    for(let i=0;i<st.cur&&i<prev.length&&i<all.length;i++)if(prev[i]!==all[i].c[0]){i0=i;break}
+    if(i0>=0){
+      /* a token he has already been credited with was revised: re-walk from the revision, never
+         from the start of the transcript (from zero, the surah's first word was compared with the
+         word he was on and he was carded for it: «الصحيح «قُلْ» … أنت قلت «بسم»») */
+      st.cur=i0;tent=st.pos;
+    }else if(st.cur>all.length){
+      /* the interim tail was replaced by a shorter one, which is what every new utterance does:
+         what stays consumed is the final prefix, not the whole old transcript */
+      st.cur=Math.min(finToks.length,all.length);tent=st.pos;
+    }
   }
   /* the recognizer re-delivers the same interim transcript several times a second. Nothing can
      change when the tokens and the consumed pointer are identical, and re-running the whole match
      pass over a long transcript for an identical partial is what made the reveal lag his voice. */
   if(allKey===prevAllKey&&st.cur===prevCur&&!newFin){return}
   prevAllKey=allKey;prevCur=st.cur;
-  const finToks=[];for(const t of all){if(!t.fin)break;finToks.push(t)}
-  const hasInterim=all.length>finToks.length;
   const evs=step(st,finToks,!hasInterim);
   for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;markWord(words[ev.idx],1);markRange(ev.idx,ev.idx);if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
   if(st.pos>maxPos)maxPos=st.pos;
@@ -845,6 +857,16 @@ function onWords(){
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
   /* whatever this hypothesis showed as recited stays recited */
   if(tent>st.pos){for(let k=st.pos;k<tent&&k<seen.length;k++){seen[k]=true;if(k>seenMax)seenMax=k}markRange(st.pos,tent-1)}
+  /* The screen must never claim a word the pointer has not reached. When he recites two ayahs
+     without a pause the recognizer sends interim hypotheses only, and the committed pointer, which
+     moved only on finals, stayed at the start of ayah 11 while ayahs 11 and 12 were painted green.
+     The next card then named ayah 11 and the shaikh played there. The tentative pointer comes from
+     the same evidence the paint uses, so it commits: no word is ever green behind the pointer. */
+  if(tent>st.pos){
+    for(let k=st.pos;k<tent&&k<rev.length;k++)rev[k]=true;
+    st.pos=tent;st.cur=sim2.cur;if(st.pos>maxPos)maxPos=st.pos;
+    if(st.pos>posB){lastProg=Date.now();stallRestarts=0;hideStall()}
+  }
   if(tent>lastTent){lastTent=tent;lastProg=Date.now();stallRestarts=0;hideStall()}
   paint();
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
