@@ -4,7 +4,7 @@ import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'build' / 'src'
-VER = '17.35'
+VER = '17.36'
 CACHE = (ROOT / 'sw.js').read_text(encoding='utf-8').split("const CACHE = '")[1].split("'")[0]
 
 def read(p): return (SRC / p).read_text(encoding='utf-8')
@@ -75,10 +75,28 @@ setTimeout(__tasWd,12000);
 '''
 
 sw_reg = '''<script>
+/* A new build must reach him without him knowing what a service worker is. The page registers
+   sw.js, asks for an update on every load and every minute, and when a new worker takes control
+   it reloads itself — but only when no session is running, so a correction is never cut off.
+   A paused session is safe: it is saved and restored on the way back in. */
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', function () {
-    navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).catch(function () {});
-    navigator.serviceWorker.getRegistrations().then(function(rs){ rs.forEach(function(r){ r.update(); }); });
+  var __updTaken=false;
+  function __idleForUpdate(){
+    try{return !(window.__tasmeeBusy&&window.__tasmeeBusy())}catch(e){return true}
+  }
+  function __takeUpdate(){
+    if(__updTaken)return;
+    if(!__idleForUpdate()){setTimeout(__takeUpdate,10000);return}
+    __updTaken=true;
+    try{location.reload()}catch(e){}
+  }
+  navigator.serviceWorker.addEventListener('controllerchange',function(){setTimeout(__takeUpdate,300)});
+  window.addEventListener('load',function(){
+    navigator.serviceWorker.register('sw.js',{scope:'./',updateViaCache:'none'}).then(function(reg){
+      function ping(){try{reg.update()}catch(e){}}
+      ping();setInterval(ping,60000);
+    }).catch(function(){});
+    navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){try{r.update()}catch(e){}})});
   });
 }
 </script>

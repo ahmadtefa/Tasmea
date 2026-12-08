@@ -32,6 +32,9 @@ let seen=[];
 /* the furthest word this session has shown, and the last time his own finger scrolled:
    the screen follows the words, but never over his hand. */
 let seenMax=-1, userScrollAt=0, progScrollTop=-1, scrollWatch=false;
+/* the furthest word this session has ever reached: a correction may never take him back
+   behind it, whatever a stale pointer or a rebuilt session thinks */
+let maxPos=0;
 let errKeys={};            /* ayah key -> has a mistake, so the strip never rescans errCount */
 let stripCur=null;
 /* smooth follow: the screen glides towards the word he is on instead of jumping to it */
@@ -165,6 +168,7 @@ function load(){
     st.pos=Math.min(p0,words.length);tent=st.pos;
   }
   firstTryOk=0; sessStart=0;
+  maxPos=st.pos;
   setPend(null,true); $('rep').style.display='none'; if(!sameRange)errCardHide();
   setMsg(''); $('msg').classList.remove('pz');
   clearSaved(); savedPos=-1;
@@ -577,28 +581,28 @@ function errBox(w, said, kind){
   const correct='«'+w.t+'»';
   eb.innerHTML = '<div>الصحيح <span class="right">'+correct+'</span> في '+wHere(w)+
     (said? ' — أنت قلت <span class="said">«'+said+'»</span>' : ' — يبدو أنك تخطيتها أو نسيتها')+'</div>'+
-    '<div class="fix">'+(autoPlay?'🔊 سيشتغل الآن صوت الشيخ من هذا الموضع — استمع ثم ردّد خلفه وأكمل من نفس الكلمة.'
-      :'🔊 اضغط «من الكلمة» لتسمع الشيخ من هذا الموضع، ردّد خلفه، ثم أكمل من نفس الكلمة.')+'</div>';
+    '<div class="fix">'+(autoPlay?'🔊 سيشتغل الآن صوت الشيخ من هذا الموضع — استمع ثم أكمل من الكلمة التالية.'
+      :'🔊 اضغط «من الكلمة» لتسمع الشيخ من هذا الموضع، ثم أكمل من الكلمة التالية.')+'</div>';
   eb.style.display='block';errCardOn=true;
 }
 let errAudioTok=0;
 function handleErr(r){
-  /* The pointer must never sit behind the words this session has already shown as recited. When
-     it does (a stale saved pointer, a rebuilt session, a late result from before a restart) the
-     app named a word he passed long ago — at ayah 84 of hizb 13 it named the range's first word
-     — and played the correction clip from there. Move him to the first word not yet recited and
-     carry on: no card, no error counted, the microphone stays open. */
-  let lastRev=-1;for(let k=words.length-1;k>=0;k--){if(rev[k]){lastRev=k;break}}
-  if(r.idx>=0&&r.idx<lastRev){
-    let p=r.idx;while(p<words.length&&rev[p])p++;
-    st.pos=Math.min(p,words.length);st.cur=0;tent=st.pos;showErr=-1;lastErrIdx=-1;errWord=false;setPend(null,true);
+  /* «مش عايز يرجعني لكلمة عديتها»: a correction never moves him backwards. If the word the
+     engine reports is behind the furthest word he has reached, the pointer was stale (a saved
+     position, a rebuilt session, a late result from before a restart): snap it forward to where
+     he actually is — no card, no error counted, the microphone stays open. */
+  if(r.idx>=0&&r.idx<maxPos){
+    st.pos=maxPos;st.cur=0;tent=st.pos;showErr=-1;lastErrIdx=-1;errWord=false;setPend(null,true);
     render();
     if(words[st.pos])setMsg('تابع من كلمة «'+words[st.pos].t+'» في '+wHere(words[st.pos]));
     return;
   }
   busy=true;killRec();stopAudio();
-  const i=r.idx,w=words[i];showErr=i;markWord(w,2);
-  /* the same word is still pending: never sound it twice, never count it twice */
+  const i=r.idx,w=words[i];
+  /* A recorded mistake lives in the report only: the word keeps its normal colour, nothing stays
+     marked on the page, and the session moves past the word he missed — it never comes back to a
+     word he has already passed. */
+  showErr=-1;
   const repeat=(i===lastErrIdx&&!rev[i]);
   lastErrIdx=i;
   diagMiss='«'+w.t+'» ← «'+(r.said||(r.kind||'؟'))+'»';try{if(SET.diag)diagUpd()}catch(_){}
@@ -611,20 +615,23 @@ function handleErr(r){
   let cnt=0;while(k+cnt<words.length&&words[k+cnt].ay===w.ay&&words[k+cnt].sura===w.sura)cnt++;
   const smStart=wordStartMs(w.sura,w.ay,j0,cnt);
   const okT=smStart>0;
-  errWord=okT; /* never rewind: st.pos already sits at the errored word; revealed words stay revealed */
+  errWord=okT;
+  /* forward only: consume the word he missed and the token that missed it, so the next words he
+     says are scored against the next word and nothing he has passed is ever read again */
+  st.pos=Math.min(i+1,words.length);st.cur=st.cur+1;tent=st.pos;
+  if(st.pos>maxPos)maxPos=st.pos;
+  const nextT=words[st.pos]?('كلمة «'+words[st.pos].t+'» في '+wHere(words[st.pos])):'آخر النطاق';
   lastStall={ay:w.ay,sura:w.sura,j0:j0,okT:okT};updLW();saveState();
   errBox(w, r.kind==='wrong'?r.said:null, r.kind);
   render();
   if(!autoPlay){
     setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
-    setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح');
+    setMsg('غلطت في '+wHere(w)+' — اضغط «من الكلمة» لتسمع التصحيح، ثم تابع من '+nextT);
     resetSpeech();resumeMic(250);return;
   }
   if(repeat){
-    /* he is still on the same word: keep the correction on screen and re-arm «من الكلمة»,
-       but stay silent until he actually says it or moves past it */
     setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
-    setMsg('قل «'+w.t+'» — أو اضغط «من الكلمة» لتسمعها');
+    setMsg('استمع لها — ثم تابع من '+nextT);
     resetSpeech();resumeMic(250);return;
   }
   /* the written correction must never depend on the shaikh clip playing: if the audio is
@@ -636,10 +643,10 @@ function handleErr(r){
     errAudioTok++;
     if(guard)clearTimeout(guard);
     if(ok){
-      showErr=-1;render();setMsg('تابع من كلمة «'+w.t+'»');
+      render();setMsg('تابع من '+nextT);
     }else{
       setPend({ay:w.ay,sura:w.sura,j0:j0,okT:okT});
-      setMsg('الصوت غير متاح الآن — اضغط «من الكلمة» أو اضغط على الكلمة نفسها لتسمعها');
+      setMsg('الصوت غير متاح الآن — اضغط «من الكلمة» أو اضغط على الكلمة نفسها لتسمعها، ثم تابع من '+nextT);
     }
     resetSpeech();resumeMic(120);
   };
@@ -653,7 +660,7 @@ function handleErr(r){
   /* the correction clip is the only deaf window in the session: keep it short and come back fast */
   guard=setTimeout(()=>checkAudio(myTok),2500);
   setTimeout(()=>{if(myTok!==errAudioTok)return;if(aud){try{stopAudio()}catch(_){};afterAudio(true)}},4000);
-  setMsg((okT?'توقفت عند كلمة «'+w.t+'» في '+wHere(w):'غلطت في '+wHere(w))+'، استمع ثم تابع من كلمتك');
+  setMsg((okT?'توقفت عند كلمة «'+w.t+'» في '+wHere(w):'غلطت في '+wHere(w))+'، استمع ثم تابع من '+nextT);
   playOneAyah(w.sura,w.ay,afterAudio,smStart);
 }
 /* ---------- the correction card can be swiped away ---------- */
@@ -726,7 +733,7 @@ function seekToWord(i){
   errAudioTok++;lastErrIdx=-1;showErr=-1;errWord=false;
   /* the card stays: a tap moves the pointer, it does not dismiss what he has not read yet */
   setPend(null,true);stopAudio();
-  st.pos=i;st.cur=0;tent=i;
+  st.pos=i;st.cur=0;tent=i;maxPos=i;
   /* from this word on, nothing counts as recited yet: he is starting again here */
   for(let k=i;k<words.length;k++){rev[k]=false;seen[k]=false}
   seenMax=i-1;
@@ -793,6 +800,7 @@ function onWords(){
   const hasInterim=all.length>finToks.length;
   const evs=step(st,finToks,!hasInterim);
   for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;markWord(words[ev.idx],1);markRange(ev.idx,ev.idx);if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
+  if(st.pos>maxPos)maxPos=st.pos;
   if(st.pos>posB){lastProg=Date.now();stallRestarts=0;hideStall()}
   if(showErr>=0&&rev[showErr]){showErr=-1;setPend(null)}
   if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
@@ -1092,6 +1100,7 @@ function tryRestore(raw){
   /* the pointer can never come back behind the words the saved state says he recited */
   let pr=0;while(pr<words.length&&rev[pr])pr++;
   if(pr>st.pos){st.pos=pr;tent=pr}
+  maxPos=st.pos;
   showErr=(o.showErr!=null&&o.showErr>=0&&o.showErr<words.length)?o.showErr:-1;
   errCount=Array.isArray(o.errCount)?o.errCount:[];
   errKeys={};for(let e=0;e<errCount.length;e++)errKeys[errCount[e].sura+':'+errCount[e].ay]=1;
@@ -1276,6 +1285,8 @@ document.addEventListener('visibilitychange',()=>{
   }
   if(needWake())syncWake();
 });
+/* the updater may reload the page only when nothing is running: a correction must never be cut off */
+window.__tasmeeBusy=function(){return !!(running||busy)};
 window.addEventListener('pagehide',()=>{if(running)pauseSession();else if(paused)saveState()});
 window.addEventListener('pageshow',e=>{if(!e.persisted)return;if(running)pauseSession()});
 document.addEventListener('freeze',()=>{if(running)pauseSession();else if(paused)saveState()});
