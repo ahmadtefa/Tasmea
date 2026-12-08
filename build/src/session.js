@@ -587,6 +587,15 @@ function errBox(w, said, kind){
 }
 let errAudioTok=0;
 function handleErr(r){
+  /* a re-delivered tail is not a mistake: drop it, keep the microphone open, never move him */
+  if(dStale){
+    dStale=false;diagStale++;try{if(SET.diag)diagUpd()}catch(_){}
+    /* leave the stream able to advance: everything already delivered is behind the cursor, so the
+       next words he says are compared with the word he is on, not with the start of the transcript */
+    st.cur=flat().length;tent=st.pos;
+    if(words[st.pos])setMsg('تابع من كلمة «'+words[st.pos].t+'» في '+wHere(words[st.pos]));
+    return;
+  }
   /* «مش عايز يرجعني لكلمة عديتها»: a correction never moves him backwards. If the word the
      engine reports is behind the furthest word he has reached, the pointer was stale (a saved
      position, a rebuilt session, a late result from before a restart): snap it forward to where
@@ -759,27 +768,36 @@ function seekToWord(i){
 function flatOf(list){const out=[];(list||[]).forEach(sg=>{const a0=sg.alts[0]||[];for(let j=0;j<a0.length;j++){const c=[a0[j]];sg.alts.slice(1).forEach(al=>{if(al.length===a0.length){if(al[j])c.push(al[j])}else c.push(al.join(''))});out.push({c,fin:sg.fin})}});return out}
 function flat(){return flatOf(segs)}
 
-function onWords(){
-  if(busy)return;clearTimeout(errTimer);errTimer=null;
-  /* «مش عايز يرجعني لكلمة عديتها»: when the delivery ends with two or more tokens that are all
-     words he has already passed, the recognizer is re-hearing its own tail (a restart, or the
-     shell re-sending a final). It is not speech and it is not a mistake: drop it before the
-     matcher can turn it into one. This is the path the auditor measured — a far-back chunk was
-     rejected as a duplicate and still counted a mistake, played a clip and closed the mic. */
-  if(st&&st.pos>1){
-    const allP=flat();
-    const nP=Math.min(5,allP.length);
-    if(nP>=2){
-      let past=0;
-      for(let q=allP.length-1;q>=allP.length-nP;q--){
-        const cP=allP[q].c;let found=false;
-        for(let k=Math.max(0,st.pos-80);k<st.pos-1;k++){if(ok(cP,words[k].n)){found=true;break}}
-        if(!found)break;
-        past++;
-      }
-      if(past>=2){diagStale++;return}
+/* «مش عايز يرجعني لكلمة عديتها»: a delivery whose tokens are a contiguous run of words he has
+   already passed is the recognizer re-hearing its own tail (a restart, or the shell re-sending a
+   final). It is not speech and it is not a mistake. The question is asked only AFTER the matcher
+   has failed on that delivery: asking it up front, token by token, also threw away clean
+   recitation whose words happen to repeat earlier in the passage (210 of 1208 deliveries on a
+   full hizb walk), and the stall that followed is what he hears as the app not taking his voice. */
+/* «مش عايز يرجعني لكلمة عديتها»: a delivery whose tail is a contiguous run of words he has
+   already passed, ending strictly behind the pointer, is the recognizer re-hearing its own tail
+   (a restart, or the shell re-sending a final). It is not speech and it is not a mistake. The
+   question is asked only AFTER the matcher has failed on that delivery: asking it up front, token
+   by token against the last 80 words, also threw away clean recitation whose words repeat earlier
+   in the passage (210 of 1208 deliveries on a full hizb walk), and the stall that followed is what
+   he hears as the app not taking his voice. */
+let dStale=false;
+function staleTail(toks){
+  if(!words||!st)return false;
+  const hi=Math.min(st.pos-2,words.length-1);
+  const maxN=Math.min(5,toks.length);
+  for(let n=maxN;n>=3;n--){
+    const tail=toks.slice(toks.length-n);
+    for(let k=Math.max(0,st.pos-80);k<=hi-n+1;k++){
+      let hit=true;
+      for(let j=0;j<n;j++){if(!ok([tail[j]],words[k+j].n)){hit=false;break}}
+      if(hit)return true;
     }
   }
+  return false;
+}
+function onWords(){
+  if(busy)return;clearTimeout(errTimer);errTimer=null;
   if(lastErrIdx>=0&&(rev[lastErrIdx]||st.pos>lastErrIdx))lastErrIdx=-1;
   const all=flat();
   /* A late chunk that belongs to words already passed (the previous ayah) must never be applied
@@ -949,6 +967,9 @@ function startRec(){
    try{
     const t0=performance.now();
     const rd=readResults(e);const fresh=rd.items;
+    dStale=false;
+    try{const raw=[];for(const it of fresh){const a0=it.alts[0]||[];for(const t of a0)raw.push(t)}
+      if(raw.length>=3)dStale=staleTail(raw);}catch(_){}
     diagN=fresh.reduce((n,r)=>n+((r.alts[0]||[]).length),0);diagRaw=fresh.length?(fresh[fresh.length-1].alts[0]||[]).join(' '):'';
     segs=mergeSegs(r._base,fresh,rd.ri);
     onWords();
