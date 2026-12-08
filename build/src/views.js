@@ -455,8 +455,13 @@ function boot(){
   syncAutoPlay();
   suraSel.value=0;fromInp.value=1;toInp.value=suraData(0).a.length;
   renderModeCtl();
-  applyRiwaya();
+  /* the saved session has to be read BEFORE applyRiwaya() rebuilds a range: its load() calls
+     clearSaved(), so on every page load the stored session was deleted before tryRestore could
+     ever see it. A reload in the middle of a hizb therefore came back as the boot default range
+     at word 0 with everything he recited gone, and his next words were scored against the first
+     word of the hizb — the reset he reported in hizb 13, the card naming the opening word. */
   const saved=(()=>{try{return localStorage.getItem(SKEY)}catch(_){return null}})();
+  applyRiwaya();
   if(!tryRestore(saved)){parts=[];load()}
   setUI();renderSettings();renderProgress();
   if(window.__tasmeeApp){const hl=$('hintLine');if(hl)hl.style.display='none'}

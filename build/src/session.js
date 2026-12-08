@@ -1021,8 +1021,12 @@ function setPend(v,clr){pendPlay=v;if(v)lastStall=v;if(clr)lastStall=null;updLW(
 function saveState(){
   try{
    if(!words.length||!st||(!running&&!paused))return;
+   /* the range controls travel with the session: restoring the words without them put a hizb
+      session's screen back on the boot default range */
+   let part=null;try{if(selMode!=='sura'&&$('partSel'))part=+$('partSel').value||null}catch(_){}
    const o={v:2,parts,mode:sessMode,pos:st.pos,rev:rev.map(x=>x?1:0),showErr,
-    errCount,pend:pendPlay,last:lastStall,ts:Date.now()};
+    errCount,pend:pendPlay,last:lastStall,ts:Date.now(),
+    sel:selMode,page:(selMode==='page'?curPage:null),part};
    localStorage.setItem(SKEY,JSON.stringify(o));
   }catch(_){}
 }
@@ -1056,6 +1060,16 @@ function tryRestore(raw){
   if(!o||o.v!==2||!Array.isArray(o.rev)||!Array.isArray(o.parts))return false;
   parts=o.parts; sessMode=o.mode||'tasmee';
   applyModeUI();
+  /* put the range controls back where the session was before the words are rebuilt: a hizb
+     session restored with the boot defaults produced a different word list, the length check
+     below then threw the whole session away, and he was left standing at word 0 */
+  try{
+    if(o.sel&&o.sel!==selMode&&!(SET.riwaya==='warsh'&&o.sel!=='sura')){selMode=o.sel;const ms=$('selMode');if(ms)ms.value=selMode}
+    if(o.page)curPage=Math.max(1,Math.min(604,+o.page||1));
+    renderModeCtl();
+    if(selMode!=='sura'&&o.part){const psel=$('partSel');if(psel)psel.value=String(o.part)}
+    if(selMode==='page'){const pn=$('pageNum');if(pn)pn.value=String(curPage)}
+  }catch(_){}
   // reflect single-part sessions into the selectors
   if(parts.length===1){const p=parts[0];suraSel.value=p.sura;fromInp.value=p.from;toInp.value=p.to;}
   load();
@@ -1069,6 +1083,7 @@ function tryRestore(raw){
   paused=true;running=false;busy=false;restoreOffer=true;
   setMsg('كمّل من حيث وقفت: '+(curWord()?'كلمة «'+curWord().t+'» في '+wHere(curWord()):'آخر كلمة'));
   setUI();render();
+  saveState();   /* load() clears the stored session: put it back so the next reload can restore too */
   return true;
 }
 

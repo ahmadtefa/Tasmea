@@ -288,6 +288,18 @@ Audit numbers on v17.22 said 506 of 1208 interim partials were dropped by the gu
 - Intent kept, tested: a repeat of already-consumed words is treated as stale (position unchanged, no false mistake), while a genuine repeat inside the passage («الرَّحْمَٰنِ» at 2 and again at 8) advances normally.
 - Regressions: Fatiha 5/5, correction-clip counts unchanged, monotonic reveal 0 violations, mistake mark stable, end screen 6+1 red, pause keeps its 5.
 
+## v17.34 / sw tasmee-v17-56 — a reload no longer throws him back to the first word (Dec 8, 13:22)
+- His report from hizb 13: in the second ayah the app stopped, wiped the revealed words, put him back at the very start of the hizb and said the mistake was in the range's first word.
+- Neither defect reproduces in the normal flow: a wrong word at pos 26 in hizb 13 keeps pos 26 and the card names «وَإِذَا», the word actually expected. So the pointer really was at 0, and the cause is a page reload mid-session. `boot()` read the saved session AFTER `applyRiwaya()`, that function ends with `parts=[];load()`, and `load()` calls `clearSaved()`. Every page load therefore deleted the stored session before `tryRestore` could see it: a reload during a hizb came back as the boot default range at word 0 with everything he had recited gone, and his next words were scored against the first word of the hizb.
+- Fixed: `boot()` reads the stored session first; `tryRestore()` restores the range controls before the words are rebuilt (`sel`/`part`/`page` now travel with the session), and re-saves the session that `load()` cleared.
+- Deterministic proof, hizb 13 (1443 words, ayah 1 = 26 words), jsdom + real shim:
+  before — after reload: pos 0, rev 0, greens 0, «سورة الفاتحة 1–7 — 0/29 كلمة», stored session gone.
+  after — after reload: pos 26, rev 26, greens 26, «الحزب ١٣ — 26/1443 كلمة», «كمّل من حيث وقفت: كلمة «وَإِذَا» في الآية 83», button «▶ متابعة التسميع», session still stored; pressing it: pos 26, running; one wrong word: pos stays 26, rev 26, greens 26, the mistake counted at «وَإِذَا» (الآية 83), nothing erased.
+  Controls: a single-surah session (مريم, 975 words, pos 8) and mushaf page 100 (140 words, pos 8) both come back on the same word and the same range.
+  Fresh session with no saved state, carrying on inside ayah 2 (word 26 or 33): the app catches up to where he is (pos 35 / 42), 0 errors, no card, instead of accusing the first word.
+- Regressions green: the card stays until swiped, the swipe works on every surface, a view/settings round trip keeps pos 26 / greens 26.
+- Caveat, unchanged and now visible: when the app catches up over a gap it paints the words it skipped as seen, so a mid-range start counts words he did not say. That predates this change and is noted for the next pass.
+
 ## v17.33 / sw tasmee-v17-55 — the correction card stays until he swipes it (Dec 7, 22:51)
 - «الإشعارات بتختفي قبل ما أحركها»: the card used to be hidden by the correction audio finishing, by the pointer moving past the word, by every `load()` repaint, by «من الكلمة», by the stop-audio button, and it had its text swapped for an «الصوت غير متاح» line whenever the clip failed.
 - Now `errCardHide()` is called from exactly two places: the swipe gesture, and `finish()` where the report takes the whole screen. A new mistake replaces the content; nothing else touches it. Transient audio status moved to the message line under the card.
