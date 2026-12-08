@@ -21,6 +21,21 @@ function wordStartMs(suraIdx, ay, j0, cnt){
   return (v===undefined||isNaN(v))?0:Math.max(0,v-120);
 }
 
+/* Where the Nth word after this one begins, in ms: the end of a run of complete words. 0 when the
+   run would run past the end of the ayah (then the ayah's own end stops the clip) or when there
+   are no timings for this riwaya. */
+function wordEndMs(suraIdx, ay, j0, cnt, extra){
+  if(!hasTimings())return 0;
+  const tm=timingsFor(suraIdx,ay);
+  if(!tm||!tm.length)return 0;
+  const endIdx=j0+(extra||0);
+  if(endIdx<0||endIdx>=cnt)return 0;
+  let k=endIdx;
+  if(tm.length!==cnt)k=Math.min(tm.length-1,Math.round(endIdx*tm.length/Math.max(1,cnt)));
+  const v=tm[k];
+  return (v===undefined||isNaN(v))?0:Math.max(0,v);
+}
+
 /* words: [{t(display), n(norm), ay, sura(0-based)}]; session over a list of (sura, from, to) parts */
 let parts=[], words=[], st=null, rec=null, running=false, busy=false, rev=[], errCount=[], segs=[], tent=0,
     showErr=-1, errTimer=null, sdone=0, errWord=false, lastErrIdx=-1;
@@ -321,7 +336,11 @@ function wordClass(i,showE,follow){
   if(i===showE)c+=' bad';
   else if(mk===2&&!rev[i])c+=' bad';
   else if(rev[i]||seen[i]||mk===1)c+=' ok';
-  else if(testHidden||SET.hide){c+=' hid'}
+  else if(testHidden||SET.hide){c+=' hid';
+    /* «فيه مربعات فاضية... كلها كلمات عديتها»: hiding is for words he has not reached. A word
+       behind the pointer keeps its box but always shows its text, whatever path moved the pointer
+       past it (a recorded mistake, a catch-up jump, the tentative commit). */
+    if(i>=0&&i<follow)c+=' past'}
   if(i===follow)c+=' cur';
   return c;
 }
@@ -631,6 +650,12 @@ function handleErr(r){
   const k=ayStart(i),j0=i-k;
   let cnt=0;while(k+cnt<words.length&&words[k+cnt].ay===w.ay&&words[k+cnt].sura===w.sura)cnt++;
   const smStart=wordStartMs(w.sura,w.ay,j0,cnt);
+  /* «الشيخ بيقول كلمة والأوديو بيقف في نصها»: the clip used to be cut at a flat 4 s, which lands
+     inside a word. It now runs to the start of the fifth word after the mistake word, so it always
+     ends on a word boundary and he hears four complete words. When the ayah ends first, the clip
+     ends with the ayah. */
+  const smEnd=wordEndMs(w.sura,w.ay,j0,cnt,5);
+  const clipMs=(smEnd>smStart)?Math.min(15000,smEnd-smStart):4000;
   const okT=smStart>0;
   errWord=okT;
   /* forward only: consume the word he missed and the token that missed it, so the next words he
@@ -676,7 +701,7 @@ function handleErr(r){
   };
   /* the correction clip is the only deaf window in the session: keep it short and come back fast */
   guard=setTimeout(()=>checkAudio(myTok),2500);
-  setTimeout(()=>{if(myTok!==errAudioTok)return;if(aud){try{stopAudio()}catch(_){};afterAudio(true)}},4000);
+  setTimeout(()=>{if(myTok!==errAudioTok)return;if(aud){try{stopAudio()}catch(_){};afterAudio(true)}},clipMs);
   setMsg((okT?'توقفت عند كلمة «'+w.t+'» في '+wHere(w):'غلطت في '+wHere(w))+'، استمع ثم تابع من '+nextT);
   playOneAyah(w.sura,w.ay,afterAudio,smStart);
 }
