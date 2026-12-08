@@ -546,11 +546,16 @@ function mergeSegs(base,fresh,ri){
      word 8), and a rejection never leaves the stream unable to advance: the repeated tokens are
      marked consumed instead of being thrown away. */
   if(st&&st.cur>0&&fresh.length){
-    /* only the tokens past the cursor can be a re-delivery: a growing partial that starts at the
+    /* Only the tokens past the cursor can be a re-delivery: a growing partial that starts at the
        ayah opening repeats words he has already been credited with, and reading the whole partial
        as the chunk made the guard eat the new word that followed them («إِنَّ اللَّهَ»: «إِنَّ»
-       consumed, «اللَّهَ» swallowed, and the next word carded as a mistake). */
-    const chunk=flatOf(merged).slice(st.cur).map(t=>t.c[0]);
+       consumed, «اللَّهَ» swallowed, and the next word carded as a mistake). A replaced segment (a
+       recognizer restart) is entirely new to this stream, so all of it is the chunk — that is the
+       case a far-back chunk arrives in, and skipping it there let the chunk be credited as speech. */
+    const mergedFlat=flatOf(merged), freshFlat=flatOf(fresh);
+    const baseLen=mergedFlat.length-freshFlat.length;
+    const consumedHere=(st.cur>mergedFlat.length)?0:Math.max(0,Math.min(freshFlat.length,st.cur-baseLen));
+    const chunk=freshFlat.slice(consumedHere).map(t=>t.c[0]);
     if(chunk.length>=2){
       const prev=segs.length?segs:(base||[]);
       const consumed=flatOf(prev).slice(0,st.cur).map(t=>t.c[0]);
@@ -813,6 +818,9 @@ function onWords(){
        2. a chunk that ends on the word we just consumed, while the word we are waiting for is
           different, and that carries no token beyond the cursor, is the previous ayah arriving late. */
   if(all.length&&st&&st.pos>0){
+    /* nothing new: the final of an ayah the growing partial has already delivered. Not a rewind and
+       not a re-heard tail, just a duplicate — say nothing and count nothing. */
+    if(all.length===st.cur){try{if(SET.diag)diagUpd()}catch(_){}return}
     if(all.length<st.cur){diagStale++;diagDrop++;try{if(SET.diag)diagUpd()}catch(_){}return}
     const lastT=all[all.length-1];
     const behind=words[st.pos-1], ahead=words[Math.min(st.pos,words.length-1)];
