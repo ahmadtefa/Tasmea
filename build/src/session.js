@@ -613,6 +613,35 @@ function errBox(w, said, kind){
   eb.style.display='block';errCardOn=true;
 }
 let errAudioTok=0;
+/* «بيقفل عليّ كلمة أنا قلتها»: a card must not come from one hypothesis. The recognizer rewrites
+   its transcript several times a second, so a word that looks wrong on one delivery can be right on
+   the next. An error is parked instead of carded: the microphone stays open, the pointer stays where
+   it is, and the error is confirmed ERR_HOLD_MS later on the transcript as it stands then. If the
+   word came back, nothing happens and he never sees a card. A real mistake keeps failing every
+   delivery, so it is still carded, two seconds later. */
+const ERR_HOLD_MS=2000;
+let pendErr=null, pendTimer=null;
+function pendClear(){pendErr=null;if(pendTimer){clearTimeout(pendTimer);pendTimer=null}}
+function pendPark(ev){
+  if(!ev||!st)return;
+  if(!pendErr||pendErr.idx!==ev.idx||pendErr.kind!==ev.kind){pendErr={idx:ev.idx,kind:ev.kind,said:ev.said,after:ev.after,pos:st.pos,n:1}}
+  else pendErr.n++;
+  /* the next hypothesis still shows the same word wrong: that is the confirmation, and the card
+     comes at once instead of making him recite another two seconds into a correction that has
+     already been confirmed */
+  if(pendErr.n>=2){const pe=pendErr;pendClear();if(st.pos===pe.pos)handleErr(ev);return}
+  if(!pendTimer)pendTimer=setTimeout(pendFire,ERR_HOLD_MS);
+}
+function pendFire(){
+  pendTimer=null;const pe=pendErr;
+  if(!pe)return;
+  if(!running||paused||busy||!st){pendErr=null;return}
+  let ev=null;
+  try{const s3=clone(st);const ev3=step(s3,flat(),true);ev=ev3.find(x=>x.type==='err')||null}catch(_){ev=null}
+  pendErr=null;
+  /* the pointer must not have moved: if the word was credited in the meantime, the error is gone */
+  if(ev&&st.pos===pe.pos)handleErr(ev);
+}
 function handleErr(r){
   /* a re-delivered tail is not a mistake: drop it, keep the microphone open, never move him */
   if(dStale){
@@ -881,7 +910,8 @@ function onWords(){
   if(allKey===prevAllKey&&st.cur===prevCur&&!newFin){return}
   prevAllKey=allKey;prevCur=st.cur;
   const evs=step(st,finToks,!hasInterim);
-  for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;markWord(words[ev.idx],1);markRange(ev.idx,ev.idx);if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){handleErr(ev);return}}
+  let errEv=null;
+  for(const ev of evs){if(ev.type==='ok'){rev[ev.idx]=true;markWord(words[ev.idx],1);markRange(ev.idx,ev.idx);if(!wordTimes[ev.idx]){wordTimes[ev.idx]=Date.now();firstTryOk++}}else if(ev.type==='err'){errEv=ev;break}}
   if(st.pos>maxPos)maxPos=st.pos;
   if(st.pos>posB){lastProg=Date.now();stallRestarts=0;hideStall()}
   if(showErr>=0&&rev[showErr]){showErr=-1;setPend(null)}
@@ -905,8 +935,11 @@ function onWords(){
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
   if(SET.diag)diagUpd();
   if(st.pos>=words.length){finish();return}
-  if(er||(sim2.cur<all.length&&hasInterim)){const er0=er||{after:0};const go=()=>{if(busy||!running)return;const s3=clone(st);const ev3=step(s3,flat(),true);const e3=ev3.find(x=>x.type==='err');if(e3&&!(e3.idx===lastErrIdx&&!rev[e3.idx])){handleErr(e3)}};
-   if(er0.after>=3&&er)go();else errTimer=setTimeout(go,2500)}
+  /* park the error, never card it on the spot. A later delivery that no longer shows it does not
+     cancel the check (that is what made the first hypothesis win before); the timer re-runs the
+     matcher on the transcript as it stands then and drops the error if the word came back. */
+  if(!errEv&&er)errEv=er;
+  if(errEv)pendPark(errEv);
 }
 
 /* ---------- stall guard: a session must never hang ---------- */

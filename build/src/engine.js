@@ -24,9 +24,13 @@ function step(st,toks,force){
  const reveal=(a,b)=>{for(let i=a;i<b;i++)ev.push({type:'ok',idx:i});if(b>a)st.touched=true};
  while(st.cur<toks.length&&st.pos<N){
   const T=toks[st.cur],n1=toks[st.cur+1],n2=toks[st.cur+2],w=e[st.pos];
-  if(LETTERS[w]){const L=LETTERS[w];let all=true;for(let k=0;k<L.length;k++){const t=toks[st.cur+k];if(!t||best(t.c,L[k])<0.6){all=false;break}}if(all){reveal(st.pos,st.pos+1);st.pos++;st.cur+=L.length;continue}
-   /* the recognizer may still be spelling the muqatta'at out one letter at a time (ألف … لام … را): a single letter name must never consume the whole word, or the rest of the letters arrive as errors */
-   const t0=toks[st.cur];if(t0&&best(t0.c,w)<0.92&&L.some(n=>best(t0.c,n)>=0.6))break}
+  /* Only a surah's opening word can be a muqatta'at. Before v17.45 this branch ran for ANY word that
+     normalized to the same letters, and «أَلَمْ» normalizes to «الم»: a near miss on it («لام») made
+     the matcher stop the whole delivery, so the pointer never moved again, no card was raised and
+     nothing was said. A silent freeze is the worst failure the app can ship. */
+  if(LETTERS[w]&&st.first&&st.first[st.pos]){const L=LETTERS[w];let all=true;for(let k=0;k<L.length;k++){const t=toks[st.cur+k];if(!t||best(t.c,L[k])<0.6){all=false;break}}if(all){reveal(st.pos,st.pos+1);st.pos++;st.cur+=L.length;continue}
+   /* the recognizer may still be spelling the muqatta'at out one letter at a time (ألف … لام … را): a single letter name must never consume the whole word, or the rest of the letters arrive as errors. Wait only while the spelling can still arrive; a delivery that already carries enough tokens falls through to the normal handling, so this can never stop the matcher. */
+   const t0=toks[st.cur];if(t0&&best(t0.c,w)<0.92&&L.some(n=>best(t0.c,n)>=0.6)&&toks.length-st.cur<L.length)return ev}
   if(ok(T.c,w)){reveal(st.pos,st.pos+1);st.pos++;st.cur++;continue}
   if(n1&&ok(T.c.flatMap(a=>n1.c.map(b=>a+b)),w)){reveal(st.pos,st.pos+1);st.pos++;st.cur+=2;continue}
   if(n1&&n2&&w.length>=4&&ok(T.c.flatMap(a=>n1.c.flatMap(b=>n2.c.map(c=>a+b+c))),w)){reveal(st.pos,st.pos+1);st.pos++;st.cur+=3;continue}
@@ -76,17 +80,28 @@ function step(st,toks,force){
   // recognizer garbled this token but next token fits the following word
   const s1=sbest(T.c,w);
   const clear=s1<0.34&&(w.length>=3||T.c.every(x=>x.length>=3));
-  if(n1&&st.pos+1<N&&ok(n1.c,e[st.pos+1])&&!clear){reveal(st.pos,st.pos+2);st.pos+=2;st.cur+=2;continue}
+  /* the two words after the garbled one line up with the next two: he said the word, the recognizer
+     misheard it, and how far off it looks must not matter. A two letter transposition inside «كان»
+     («كنا», similarity 0.33) used to switch this forgiveness off and card a word he had said. */
+  const twoAhead=!!(n1&&n2&&st.pos+2<N&&ok(n1.c,e[st.pos+1])&&ok(n2.c,e[st.pos+2]));
+  if(n1&&st.pos+1<N&&ok(n1.c,e[st.pos+1])&&(!clear||twoAhead)){reveal(st.pos,st.pos+2);st.pos+=2;st.cur+=2;continue}
   // stray noise token followed by the right word
   if(n1&&ok(n1.c,w)&&!ok(T.c,e[st.pos+1])){st.cur++;continue}
   // skipped ahead?
   let skipped=false;
   for(let j=1;j<=3&&st.pos+j<N;j++){
-   const t=e[st.pos+j];if(t.length<3||!ok(T.c,t))continue;
+   /* a one word gap may be followed by a short word: for j===1 the match on a two letter word is
+      exact (threshold 1.0) and it still has to be confirmed by the word after it, so the short word
+      is no reason to stop looking */
+   const t=e[st.pos+j];if((j>1&&t.length<3)||!ok(T.c,t))continue;
    const conf=(n1&&st.pos+j+1<N&&ok(n1.c,e[st.pos+j+1]))||(st.pos+j+1>=N&&fin);
    if(!n1&&!force){return ev}
    const gap=e.slice(st.pos,st.pos+j);
-   if(gap.every(x=>x.length<=2)){reveal(st.pos,st.pos+j);st.pos+=j;skipped=true;break}
+   /* «بيقفل عليّ كلمة أنا قلتها»: one missing word is not evidence that he skipped it. A word the
+      recognizer lost and a word he skipped leave the same transcript, and carding the loss stops his
+      session for something he did say. One word gap with the words after it in place is credited;
+      two or more still card. */
+   if(gap.every(x=>x.length<=2)||(j===1&&conf)){reveal(st.pos,st.pos+j);st.pos+=j;skipped=true;break}
    if(conf||(force&&fin)){ev.push({type:'err',kind:'skip',idx:st.pos,said:T.c[0],after:toks.length-st.cur-1});return ev}
    if(!n1)return ev;
   }
