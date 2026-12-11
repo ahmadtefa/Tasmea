@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مقارنة محرك التعرف الصوتي — تسميع</title>
+<style>
+:root{--green:#0a3026;--green2:#12513f;--ok:#e3f3ea;--tan:#f3ecdd;--ink:#12211c;--muted:#5b6b64;--red:#a3312b;--redsoft:#fbe6e3;--line:#d8ded9}
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f5;color:var(--ink);font-family:Tahoma,Arial,sans-serif;font-size:17px;line-height:1.7}
+header{background:var(--green);color:#fff;padding:14px 16px}
+header h1{margin:0;font-size:19px;font-weight:700}
+header p{margin:4px 0 0;font-size:13px;opacity:.85}
+main{max-width:760px;margin:0 auto;padding:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
+.card h2{margin:0 0 8px;font-size:16px;color:var(--green)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font-family:inherit;font-size:16px;padding:11px 16px;border-radius:10px;border:1px solid var(--green2);background:var(--green);color:#fff;cursor:pointer}
+button.ghost{background:#fff;color:var(--green)}
+button:disabled{opacity:.45;cursor:default}
+select{font-family:inherit;font-size:16px;padding:9px;border-radius:9px;border:1px solid var(--line);max-width:100%}
+.note{font-size:14px;color:var(--muted)}
+.warn{background:var(--tan);border:1px solid #e2d6bd;border-radius:10px;padding:10px;font-size:14px}
+.bar{height:10px;background:#e6eae7;border-radius:6px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--green2);transition:width .2s}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--muted);width:42%}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;direction:rtl;font-size:15px;word-break:break-word}
+.ayah{background:var(--ok);border-radius:10px;padding:10px;font-size:19px;line-height:2.1}
+.big{font-size:22px;font-weight:700}
+.ok{color:var(--green2)}.bad{color:var(--red)}
+footer{max-width:760px;margin:0 auto;padding:0 14px 26px;font-size:12px;color:var(--muted);line-height:1.8}
+footer a{color:var(--green2)}
+</style>
+</head>
+<body>
+<header>
+  <h1>مقارنة محرك التعرف الصوتي</h1>
+  <p>صفحة تجربة فقط — لا تغيّر برنامج تسميع ولا تستخدم النموذج فيه</p>
+</header>
+<main>
+
+<div class="card">
+  <h2>١) النموذج</h2>
+  <p class="note">نموذج <span class="mono">mohammed/fastconformer-quran-ar</span> مضبوط على التلاوة، محوَّل إلى صيغة تعمل داخل المتصفح بقياس int8.</p>
+  <div class="warn">التحميل <b>١٣٢ ميجابايت</b>، مرة واحدة على الجهاز، ويحتاج إنترنت. لا يبدأ التحميل إلا بضغطك على الزر. على بيانات الجوال انتظر شبكة واي فاي.</div>
+  <div class="row" style="margin-top:10px">
+    <button id="dl">حمّل النموذج (١٣٢ ميجابايت)</button>
+    <span id="dlState" class="note">لم يبدأ التحميل</span>
+  </div>
+  <div class="bar"><i id="dlBar"></i></div>
+</div>
+
+<div class="card">
+  <h2>٢) الآية</h2>
+  <div class="row">
+    <select id="ayah"></select>
+  </div>
+  <div class="ayah" id="ayahText" style="margin-top:10px"></div>
+</div>
+
+<div class="card">
+  <h2>٣) النموذج الجديد</h2>
+  <div class="row">
+    <button id="rec" disabled>سجّل ثم حوّل</button>
+    <button id="stop" class="ghost" disabled>أوقف</button>
+    <span id="recState" class="note">—</span>
+  </div>
+  <div id="outModel" style="margin-top:10px"></div>
+</div>
+
+<div class="card">
+  <h2>٤) المحرك الحالي (الميكروفون نفسه)</h2>
+  <div class="row">
+    <button id="cur">شغّل المحرك الحالي</button>
+    <span id="curState" class="note">—</span>
+  </div>
+  <div id="outCur" style="margin-top:10px"></div>
+</div>
+
+<div class="card">
+  <h2>النتيجة</h2>
+  <div id="cmp" class="note">لسه ما فيش قياس.</div>
+</div>
+
+</main>
+<footer>
+  النموذج: <a href="https://huggingface.co/mohammed/fastconformer-quran-ar" target="_blank" rel="noopener">mohammed/fastconformer-quran-ar</a>
+  — رخصة CC-BY-4.0 — مأخوذ من <span class="mono">phase3_full_wer0.0014.nemo</span> ومحوَّل إلى int8 عندنا.
+  الأساس: NVIDIA FastConformer Hybrid Large. صفحة القياس لا تُستخدم في البرنامج.
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.0/dist/ort.min.js"></script>
+<script>
+/* ---------- the ayat ---------- */
+const AYAT=[
+ {k:'الأنعام ١',t:'الْحَمْدُ لِلَّهِ الَّذِي خَلَقَ السَّمَاوَاتِ وَالْأَرْضَ وَجَعَلَ الظُّلُمَاتِ وَالنُّورَ ثُمَّ الَّذِينَ كَفَرُوا بِرَبِّهِمْ يَعْدِلُونَ'},
+ {k:'الأنعام ٢',t:'هُوَ الَّذِي خَلَقَكُمْ مِنْ طِينٍ ثُمَّ قَضَى أَجَلًا وَأَجَلٌ مُسَمًّى عِنْدَهُ ثُمَّ أَنْتُمْ تَمْتَرُونَ'},
+ {k:'الفاتحة ١',t:'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'},
+ {k:'الفاتحة ٥',t:'إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ'},
+ {k:'الإخلاص ١',t:'قُلْ هُوَ اللَّهُ أَحَدٌ'}
+];
+const sel=document.getElementById('ayah'), ayahText=document.getElementById('ayahText');
+AYAT.forEach((a,i)=>{const o=document.createElement('option');o.value=i;o.textContent=a.k;sel.appendChild(o)});
+function showAyah(){ayahText.textContent=AYAT[+sel.value].t}
+sel.addEventListener('change',showAyah); showAyah();
+
+/* ---------- text normalisation and word scoring ---------- */
+function normWords(s){
+  return s.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u08D3-\u08FF\u200c-\u200f\ufeff]/g,'')
+    .replace(/[أإآٱٲٳ]/g,'ا').replace(/[ىيێ]/g,'ي').replace(/[ةۀ]/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ء/g,'')
+    .replace(/[^\u0621-\u064A\s]/g,' ').split(/\s+/).filter(Boolean);
+}
+function lev(a,b){const n=a.length,m=b.length;let p=new Array(m+1);for(let j=0;j<=m;j++)p[j]=j;
+  for(let i=1;i<=n;i++){const c=[i];for(let j=1;j<=m;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[m]}
+function score(ref,got){
+  const R=normWords(ref),G=normWords(got);
+  const d=lev(R,G), hit=Math.max(0,R.length-d);
+  return {hit:Math.min(hit,R.length),total:R.length,pct:R.length?Math.round(100*Math.min(hit,R.length)/R.length):0};
+}
+function showScore(s){return s.hit+' من '+s.total+' كلمة ('+s.pct+'٪)'}
+
+/* ---------- model loading (explicit, part by part) ---------- */
+let session=null, W=null, B=null, TOK=null, FB=null, WIN=null;
+const BASE='model/';
+const dlBtn=document.getElementById('dl'), dlState=document.getElementById('dlState'), dlBar=document.getElementById('dlBar');
+async function getBuf(name){
+  const r=await fetch(BASE+name); if(!r.ok)throw new Error(name+' '+r.status); return new Uint8Array(await r.arrayBuffer());
+}
+async function loadModel(){
+  dlBtn.disabled=true; dlState.textContent='جاري تحميل الملفات الصغيرة…';
+  const man=JSON.parse(new TextDecoder().decode(await getBuf('manifest.json')));
+  TOK=JSON.parse(new TextDecoder().decode(await getBuf('tokens.json')));
+  FB=new Float32Array((await getBuf('fb.bin')).buffer);
+  WIN=new Float32Array((await getBuf('win.bin')).buffer);
+  const wb=await getBuf('ctc_w.bin'), bb=await getBuf('ctc_b.bin');
+  W=new Float32Array(wb.buffer); B=new Float32Array(bb.buffer);
+  const total=man.size; let got=0; const chunks=[];
+  for(let i=0;i<man.parts.length;i++){
+    dlState.textContent='تحميل النموذج: جزء '+(i+1)+' من '+man.parts.length+' — '+(got/1048576).toFixed(1)+' من '+(total/1048576).toFixed(0)+' ميجابايت';
+    const buf=await getBuf(man.parts[i]); chunks.push(buf); got+=buf.length;
+    dlBar.style.width=Math.round(100*got/total)+'%';
+  }
+  const all=new Uint8Array(got); let off=0; for(const c of chunks){all.set(c,off); off+=c.length}
+  dlState.textContent='جاري تشغيل النموذج…';
+  const t0=performance.now();
+  ort.env.wasm.numThreads=1;
+  session=await ort.InferenceSession.create(all.buffer,{executionProviders:['wasm']});
+  const ms=Math.round(performance.now()-t0);
+  dlState.innerHTML='النموذج جاهز <span class="mono">('+(got/1048576).toFixed(0)+' ميجابايت، تحميل وتشغيل '+ms+' مللي ثانية)</span>';
+  dlBar.style.width='100%';
+  document.getElementById('rec').disabled=false;
+  window.__modelReady=true;
+}
+dlBtn.addEventListener('click',()=>{loadModel().catch(e=>{dlState.textContent='فشل التحميل: '+e.message})});
+
+/* ---------- mel front end, NeMo compatible ---------- */
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
+  if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+ for(let len=2;len<=n;len<<=1){const ang=-2*Math.PI/len,wr=Math.cos(ang),wi=Math.sin(ang);
+  for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const ur=re[i+k],ui=im[i+k];
+   const vr=re[i+k+len/2]*cr-im[i+k+len/2]*ci, vi=re[i+k+len/2]*ci+im[i+k+len/2]*cr;
+   re[i+k]=ur+vr;im[i+k]=ui+vi;re[i+k+len/2]=ur-vr;im[i+k+len/2]=ui-vi;
+   const ncr=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=ncr}}}}
+function melOf(x){
+  const N=512,HOP=160,WL=400,NM=80;
+  const y=new Float32Array(x.length); y[0]=x[0]; for(let i=1;i<x.length;i++)y[i]=x[i]-0.97*x[i-1];
+  const pad=256,len=y.length+2*pad,xp=new Float32Array(len); xp.set(y,pad);
+  const frames=Math.max(1,1+Math.floor((len-N)/HOP)), out=new Float32Array(frames*NM);
+  const re=new Float32Array(N), im=new Float32Array(N);
+  for(let f=0;f<frames;f++){const base=f*HOP; re.fill(0); im.fill(0);
+    for(let k=0;k<WL;k++)re[k]=xp[base+k]*WIN[k];
+    fft(re,im);
+    for(let m=0;m<NM;m++){let s=0;const row=m*257;
+      for(let k=0;k<257;k++){const p=re[k]*re[k]+im[k]*im[k]; s+=FB[row+k]*p}
+      out[f*NM+m]=Math.log(s+5.960464477539063e-8)}}
+  for(let m=0;m<NM;m++){let s=0,s2=0;for(let f=0;f<frames;f++){const v=out[f*NM+m];s+=v;s2+=v*v}
+    const mu=s/frames, sd=Math.sqrt(Math.max(0,s2/frames-mu*mu));
+    for(let f=0;f<frames;f++)out[f*NM+m]=(out[f*NM+m]-mu)/(sd+1e-5)}
+  return {out,frames};
+}
+/* ---------- CTC ---------- */
+function ctc(enc,classes){ // enc: Float32Array [512 * T], row-major by feature
+  const T=enc.length/512, blank=classes-1, out=[];
+  let prev=-1;
+  for(let t=0;t<T;t++){
+    let best=-1,bv=-Infinity;
+    for(let c=0;c<classes;c++){
+      let s=B[c]; const wr=c*512;
+      for(let k=0;k<512;k++)s+=enc[k*T+t]*W[wr+k];
+      if(s>bv){bv=s;best=c}
+    }
+    if(best!==prev&&best!==blank&&best<TOK.length&&TOK[best]!=='<unk>')out.push(TOK[best]);
+    prev=best;
+  }
+  return out.join('').replace(/\u2581/g,' ').trim();
+}
+/* ---------- recording ---------- */
+let ctx=null,proc=null,srcNode=null,stream=null,chunks=[],recording=false;
+const recBtn=document.getElementById('rec'), stopBtn=document.getElementById('stop'), recState=document.getElementById('recState');
+const outModel=document.getElementById('outModel');
+async function startRec(){
+  outModel.innerHTML=''; recState.textContent='جاري التسجيل… اقرأ الآية ثم اضغط أوقف';
+  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  ctx=new AudioContext({sampleRate:16000});
+  srcNode=ctx.createMediaStreamSource(stream);
+  proc=ctx.createScriptProcessor(4096,1,1);
+  chunks=[]; recording=true;
+  proc.onaudioprocess=e=>{if(!recording)return; chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)))};
+  srcNode.connect(proc); proc.connect(ctx.destination);
+  recBtn.disabled=true; stopBtn.disabled=false;
+}
+async function stopRec(){
+  recording=false; stopBtn.disabled=true;
+  try{proc.disconnect();srcNode.disconnect();stream.getTracks().forEach(t=>t.stop());await ctx.close()}catch(e){}
+  const n=chunks.reduce((a,c)=>a+c.length,0);
+  const x=new Float32Array(n); let o=0; for(const c of chunks){x.set(c,o);o+=c.length}
+  recState.textContent='عدد العينات '+n+' ('+(n/16000).toFixed(1)+' ثانية)';
+  await runModel(x);
+}
+async function runModel(x){
+  try{
+    recState.textContent='تحويل الصوت…';
+    const t0=performance.now(); const {out,frames}=melOf(x); const tMel=performance.now()-t0;
+    const t1=performance.now();
+    const mel=new ort.Tensor('float32',out,[1,80,frames]);
+    const len=new ort.Tensor('int64',BigInt64Array.from([BigInt(frames)]),[1]);
+    const res=await session.run({mel,length:len});
+    const tEnc=performance.now()-t1;
+    const enc=res[Object.keys(res)[0]].data;   // [1,512,T/8]
+    const t2=performance.now(); const txt=ctc(enc,1025); const tCtc=performance.now()-t2;
+    const s=score(AYAT[+sel.value].t,txt);
+    const dur=x.length/16000;
+    outModel.innerHTML=
+      '<table>'+
+      '<tr><td>ما سمعه النموذج</td><td class="mono">'+txt+'</td></tr>'+
+      '<tr><td>المطابقة</td><td><b>'+showScore(s)+'</b></td></tr>'+
+      '<tr><td>الزمن</td><td>mel '+Math.round(tMel)+' مللي ثانية، النموذج '+Math.round(tEnc)+' مللي ثانية، فك الحروف '+Math.round(tCtc)+' مللي ثانية</td></tr>'+
+      '<tr><td>سرعة</td><td>'+((tEnc/1000)/dur).toFixed(3)+' من زمن الصوت (أقل = أسرع)</td></tr>'+
+      '</table>';
+    recState.textContent='تم';
+    window.__lastModel={txt,pct:s.pct,tEnc:Math.round(tEnc),tMel:Math.round(tMel),dur};
+    updateCmp();
+  }catch(e){recState.textContent='فشل: '+e.message; console.error(e)}
+  recBtn.disabled=false;
+}
+recBtn.addEventListener('click',()=>{startRec().catch(e=>{recState.textContent='تعذر فتح الميكروفون: '+e.message})});
+stopBtn.addEventListener('click',stopRec);
+
+/* ---------- the current recognizer, on the same phone ---------- */
+const curBtn=document.getElementById('cur'), curState=document.getElementById('curState'), outCur=document.getElementById('outCur');
+curBtn.addEventListener('click',()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){curState.textContent='غير متاح في هذا المتصفح'; return}
+  const r=new SR(); r.lang='ar-SA'; r.interimResults=false; r.continuous=false;
+  let txt=''; const t0=performance.now();
+  curState.textContent='يسمع… اقرأ الآية';
+  r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)txt+=e.results[i][0].transcript+' '};
+  r.onerror=e=>{curState.textContent='خطأ: '+e.error};
+  r.onend=()=>{
+    const ms=Math.round(performance.now()-t0); const s=score(AYAT[+sel.value].t,txt);
+    curState.textContent='انتهى';
+    outCur.innerHTML='<table><tr><td>ما سمعه المحرك الحالي</td><td class="mono">'+txt.trim()+'</td></tr>'+
+      '<tr><td>المطابقة</td><td><b>'+showScore(s)+'</b></td></tr>'+
+      '<tr><td>الزمن حتى النهاية</td><td>'+ms+' مللي ثانية</td></tr></table>';
+    window.__lastCur={txt:txt.trim(),pct:s.pct,ms}; updateCmp();
+  };
+  r.start();
+});
+function updateCmp(){
+  const m=window.__lastModel,c=window.__lastCur; const el=document.getElementById('cmp');
+  if(!m&&!c){el.textContent='لسه ما فيش قياس.';return}
+  let h='<table>';
+  h+='<tr><td>النموذج الجديد</td><td>'+(m?('<b>'+m.pct+'٪</b> مطابقة، النموذج '+m.tEnc+' مللي ثانية لصوت '+m.dur.toFixed(1)+' ثانية'):'—')+'</td></tr>';
+  h+='<tr><td>المحرك الحالي</td><td>'+(c?('<b>'+c.pct+'٪</b> مطابقة، '+c.ms+' مللي ثانية'):'—')+'</td></tr>';
+  h+='</table><p class="note">الآية نفسها، وكل محرك على تسجيله: المحرك الحالي لا يقبل ملف صوت، فالتسجيلان منفصلان.</p>';
+  el.innerHTML=h;
+}
+</script>
+</body>
+</html>
