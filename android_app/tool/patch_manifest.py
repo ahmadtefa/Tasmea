@@ -37,7 +37,7 @@ config.write_text(
     '<network-security-config>\n'
     '    <base-config cleartextTrafficPermitted="false" />\n'
     '    <domain-config cleartextTrafficPermitted="true">\n'
-    '        <domain>localhost</domain>\n'
+    '        <domain includeSubdomains="false">localhost</domain>\n'
     '    </domain-config>\n'
     '</network-security-config>\n',
     encoding="utf-8",
