@@ -3,9 +3,19 @@
 /* ---------- tabs ---------- */
 document.querySelectorAll('#tabs button').forEach(b=>{
   b.onclick=(e)=>{
-    document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
+    document.querySelectorAll('#tabs button').forEach(x=>{
+      x.classList.toggle('on',x===b);
+      if(x===b)x.setAttribute('aria-current','page');
+      else x.removeAttribute('aria-current');
+    });
+    const recitation=b.dataset.v==='view-tasmee';
+    $('screenTitle').textContent=b.dataset.title;
+    $('rangePanel').hidden=!(recitation||b.dataset.v==='view-test');
+    $('strip').hidden=!recitation;
+    $('headrow').hidden=!recitation;
+    $('riwayaTag').hidden=!recitation;
     document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id===b.dataset.v));
-    $('actions').style.display=(b.dataset.v==='view-tasmee')?'':'none';
+    $('actions').hidden=!recitation;
     if(b.dataset.v!=='view-tasmee')errCardHide();
     if(e.isTrusted&&b.dataset.v==='view-tasmee'&&!running&&!paused&&sessMode!=='normal'){
       sessMode='normal';testHidden=false;assistAllowed=true;
@@ -17,6 +27,14 @@ document.querySelectorAll('#tabs button').forEach(b=>{
     if(b.dataset.v==='view-settings')renderSettings();
   };
 });
+
+// Keep floating feedback above the controls even when buttons wrap or the font changes.
+if(typeof ResizeObserver!=='undefined'){
+  const footer=$('appFooter');
+  new ResizeObserver(()=>{
+    document.body.style.setProperty('--footer-height',footer.offsetHeight+'px');
+  }).observe(footer);
+}
 
 /* ---------- themes ---------- */
 function applyTheme(){
@@ -152,7 +170,9 @@ function renderProgress(){
   $('stAcc').textContent=wsum?Math.round(100*csum/wsum)+'٪':'—';
   const due=dueMistakes();
   $('stDue').textContent=arNum(due.length);
-  $('dueCard').style.display=due.length?'block':'none';
+  $('dueSummary').hidden=!due.length;
+  $('dueEmpty').hidden=!!due.length;
+  $('btnReview').disabled=!due.length;
   // due list grouped by sura
   const byS={};
   due.forEach(([k,m])=>{(byS[m.sura]=byS[m.sura]||[]).push(m)});
@@ -186,13 +206,25 @@ function renderProgress(){
     return '<div class="listrow"><span>'+sname(sura-1)+'</span><span class="pill '+(pct>=90?'g':pct>=70?'y':'r')+'">'+pct+'٪ · '+gradeOf(pct)+'</span></div>';
   }).join(''):'<p class="small">لا درجات بعد.</p>';
   // history
-  const MODE_NAME={tasmee:'تسميع',test:'اختبار',final:'اختبار نهائي',mut:'متشابهات',review:'مراجعة أخطاء','review-round':'إعادة أخطاء'};
-  $('history').innerHTML=HISTORY.length?HISTORY.slice().reverse().slice(0,30).map(h=>{
-    const d=new Date(h.ts);
-    /* Latin digits, like the rest of the UI: Arabic-Indic ٥ renders as a circle and reads as a zero */
-    const dd=d.toLocaleDateString('ar-EG-u-nu-latn',{day:'numeric',month:'short'})+' '+d.toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'});
-    const where=h.sura===0?'':h.parts?'عدة مواضع':sname(h.sura-1)+' '+h.from+'–'+h.to;
-    return '<div class="listrow"><span>'+dd+' — '+(MODE_NAME[h.mode]||h.mode)+'<br><span class="small">'+(where?where+' ':'')+'('+(h.riwaya==='warsh'?'ورش':'حفص')+')</span></span><span class="pill '+(h.pct>=90?'g':h.pct>=70?'y':'r')+'">'+h.pct+'٪</span></div>';
+  const MODE_NAME={normal:'تسميع',tasmee:'تسميع',test:'اختبار',final:'اختبار نهائي',mut:'متشابهات',review:'مراجعة أخطاء','review-round':'إعادة أخطاء'};
+  const dateLabel=new Intl.DateTimeFormat('ar-EG-u-nu-latn',{day:'numeric',month:'long',year:'numeric'});
+  const timeLabel=new Intl.DateTimeFormat('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'});
+  const today=new Date();
+  const yesterday=new Date();
+  yesterday.setDate(today.getDate()-1);
+  let lastDay;
+  $('history').innerHTML=HISTORY.length?HISTORY.slice(-30).reverse().map(h=>{
+    const date=new Date(h.ts);
+    const validDate=Number.isFinite(date.getTime());
+    const day=date.toDateString();
+    const heading=day===lastDay?'':'<h3 class="history-day">'+
+      (day===today.toDateString()?'اليوم':day===yesterday.toDateString()?'أمس':validDate?dateLabel.format(date):'بدون تاريخ')+'</h3>';
+    lastDay=day;
+    const mode=MODE_NAME[h.mode]||'تسميع';
+    const where=h.sura===0?mode:h.parts?'عدة مواضع':sname(h.sura-1)+' · '+h.from+'–'+h.to;
+    const kind=h.sura===0?'':mode+' · ';
+    const riwaya=h.riwaya==='warsh'?'ورش':'حفص';
+    return heading+'<div class="listrow"><span><strong>'+where+'</strong><br><span class="small">'+kind+riwaya+(validDate?' · '+timeLabel.format(date):'')+'</span></span><span class="pill '+(h.pct>=90?'g':h.pct>=70?'y':'r')+'">'+h.pct+'٪</span></div>';
   }).join(''):'<p class="small">لا توجد جلسات محفوظة بعد.</p>';
 }
 function arNum(n){return String(n)}

@@ -208,7 +208,7 @@ function load(){
   render();
 }
 
-function setMsg(t){ $('msg').textContent=t; }
+function setMsg(t){ $('msg').textContent=t; updateMicStatus(); }
 
 /* ---------- diagnostics (opt-in from settings) ---------- */
 let diagRaw='',diagN=0,diagErr='',diagMiss='',diagStale=0,diagDup=0,diagDrop=0,diagCat=0;
@@ -1090,7 +1090,7 @@ function startRec(){
   /* the shell ends and reopens the recognizer by itself at every breath, and that new listen is
      real progress: without this the page counted a healthy quiet session as a dead microphone */
   r._started=false;
-  r.onstart=()=>{r._started=true;lastResultAt=Date.now();lastAct=Date.now();recStallN=0;
+  r.onstart=()=>{if(my!==recSeq||rec!==r)return;r._started=true;updateMicStatus();lastResultAt=Date.now();lastAct=Date.now();recStallN=0;
     micNote='يستمع — محاولة '+recStarts;try{if(SET.diag)diagUpd()}catch(_){}};
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();if(waiting){waiting=false;setUI()}
    try{
@@ -1410,15 +1410,26 @@ function finish(){
 }
 
 /* ---------- UI state ---------- */
+function updateMicStatus(){
+  const status=$('micStatus');
+  let statusText='';
+  if(paused)statusText='متوقف مؤقتًا';
+  else if(running)statusText=busy?'الميكروفون متوقف مؤقتًا':(!rec?._started||waiting?'بانتظار الصوت':'يستمع الآن');
+  status.hidden=!statusText;
+  if(status.textContent!==statusText)status.textContent=statusText;
+}
 function setUI(){
   const bM=$('btnMain'),t=$('btnMainTxt'),bP=$('btnPause'),bS=$('btnStop'),m=$('msg');
+  updateMicStatus();
+  bP.classList.toggle('is-paused',paused);
+  bM.disabled=running;
   if(running){
-    bM.classList.add('rec');t.textContent=waiting?'● أستمع… لم يصل شيء بعد':'● يسمعك الآن…';
-    bP.classList.remove('hidden');bP.textContent='⏸ إيقاف مؤقت';
+    bM.classList.add('rec');t.textContent='التسميع جارٍ';
+    bP.classList.remove('hidden');$('btnPauseTxt').textContent='إيقاف مؤقت';
     bS.classList.remove('hidden');m.classList.remove('pz');
   }else if(paused){
-    bM.classList.remove('rec');t.textContent='▶ متابعة التسميع';
-    bP.classList.remove('hidden');bP.textContent='▶ متابعة';
+    bM.classList.remove('rec');t.textContent='متابعة التسميع';
+    bP.classList.remove('hidden');$('btnPauseTxt').textContent='متابعة';
     bS.classList.remove('hidden');m.classList.add('pz');
   }else{
     bM.classList.remove('rec');t.textContent = sessMode==='final'?'ابدأ الاختبار النهائي':sessMode==='test'?'ابدأ الاختبار':sessMode==='review'?'ابدأ المراجعة':'ابدأ التسميع';

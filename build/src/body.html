@@ -1,10 +1,11 @@
 <header id="apphead">
   <div class="ttl">
-    <h1>📖 تسميع — مراجعة الحفظ</h1>
+    <h1 id="screenTitle">تسميع</h1>
     <span class="riwaya" id="riwayaTag">حفص</span>
     <span id="wakeInd" style="font-size:11px;opacity:.8"></span>
     <span id="netInd" style="font-size:11px;opacity:.8"></span>
   </div>
+  <div id="rangePanel">
   <div id="modebar">
     <select id="selMode" aria-label="طريقة الاختيار">
       <option value="sura">سورة</option>
@@ -17,11 +18,12 @@
   </div>
   <div id="pageNote" class="small" style="display:none">عرض الصفحات بترقيم مصحف المدينة متاح لحفص حاليًا — ترقيم صفحات ورش يختلف.</div>
   <div id="selbar">
-    <div class="fld s2"><label>السورة</label><select id="sura"></select></div>
-    <div class="fld"><label>من آية</label><input id="from" type="number" min="1" value="1" inputmode="numeric"></div>
-    <div class="fld"><label>إلى آية</label><input id="to" type="number" min="1" value="7" inputmode="numeric"></div>
+    <div class="fld s2"><label for="sura">السورة</label><select id="sura"></select></div>
+    <div class="fld"><label for="from">من آية</label><input id="from" type="number" min="1" value="1" inputmode="numeric"></div>
+    <div class="fld"><label for="to">إلى آية</label><input id="to" type="number" min="1" value="7" inputmode="numeric"></div>
   </div>
-  <div id="strip"></div>
+  </div>
+  <div id="strip" aria-hidden="true"></div>
   <div id="headrow">
     <div id="acc">
       <svg viewBox="0 0 42 42"><circle class="ring-bg" cx="21" cy="21" r="16"></circle><circle class="ring-fg" id="ringFg" cx="21" cy="21" r="16" stroke-dasharray="100.5" stroke-dashoffset="100.5"></circle></svg>
@@ -33,9 +35,13 @@
 
 <div id="views">
   <!-- ================= تسميع ================= -->
-  <section class="view on" id="view-tasmee">
-    <div id="msg"></div>
-    <div id="qcard"><div id="text"></div><div id="heard"></div></div>
+  <section class="view on" id="view-tasmee" aria-label="التسميع">
+    <div id="qcard">
+      <p id="micStatus" role="status" hidden></p>
+      <div id="msg" aria-live="polite"></div>
+      <div id="text"></div>
+      <div id="heard"></div>
+    </div>
     <div id="diag" style="display:none">
   <div class="dg-h">🔍 تشخيص <span id="dgState"></span></div>
   <div class="dg-r"><b>آخر ما سُمع:</b> <span id="dgRaw">—</span></div>
@@ -73,17 +79,23 @@
   </section>
 
   <!-- ================= تقدّمي ================= -->
-  <section class="view" id="view-progress">
-    <div class="card grid2" style="display:grid">
+  <section class="view" id="view-progress" aria-label="تقدّمي">
+    <div class="card" id="dueCard">
+      <h2>المراجعة اليومية</h2>
+      <p id="dueSummary" class="small"><strong id="stDue">0</strong> كلمة مستحقة للمراجعة</p>
+      <p id="dueEmpty" class="small" hidden>لا توجد مواضع مستحقة اليوم.</p>
+      <div id="dueList"></div>
+      <button class="btn" id="btnReview" disabled>ابدأ المراجعة</button>
+    </div>
+    <div class="grid2 progress-stats">
       <div class="stat"><div class="v" id="stSessions">0</div><div class="l">جلسة</div></div>
       <div class="stat"><div class="v" id="stAyat">0</div><div class="l">آية سمّعتها</div></div>
       <div class="stat"><div class="v" id="stAcc">—</div><div class="l">متوسط الدقة</div></div>
-      <div class="stat"><div class="v" id="stDue">0</div><div class="l">مراجعة مستحقة</div></div>
+
     </div>
-    <div class="card" id="dueCard" style="display:none">
-      <h3>🔄 مراجعة الأخطاء المستحقة</h3>
-      <div id="dueList"></div>
-      <button class="btn" id="btnReview">ابدأ المراجعة</button>
+    <div class="card">
+      <h2>الجلسات الأخيرة</h2>
+      <div id="history"></div>
     </div>
     <div class="card">
       <h3>📈 تقدّمك مع الوقت</h3>
@@ -96,10 +108,6 @@
     <div class="card">
       <h3>⭐ الدرجات حسب السورة</h3>
       <div id="suraGrades"></div>
-    </div>
-    <div class="card">
-      <h3>🕑 سجل الجلسات</h3>
-      <div id="history"></div>
     </div>
   </section>
 
@@ -216,22 +224,33 @@
   </section>
 </div>
 
-<div id="actions">
-  <button id="btnMain"><span class="mic">🎤</span><span id="btnMainTxt">ابدأ التسميع</span></button>
-  <div id="subrow">
-    <button id="btnListen">🔊 استمع</button>
-    <button id="btnListenWord">🔊 من الكلمة</button>
-    <button id="btnReveal" class="hidden">👁 اكشف الآية</button>
-    <button id="btnPause" class="hidden">⏸ مؤقت</button>
-    <button id="btnStop" class="hidden">⏹ إنهاء</button>
-    <button id="btnReset2">↺ إعادة</button>
+<footer id="appFooter">
+  <div id="actions">
+    <div class="recorder">
+      <button id="btnPause" class="recorder-side hidden">
+        <span class="control-icon" aria-hidden="true"></span><span id="btnPauseTxt">إيقاف مؤقت</span>
+      </button>
+      <button id="btnMain">
+        <span class="mic-disc" aria-hidden="true"><span class="mic-icon"></span></span>
+        <span id="btnMainTxt">ابدأ التسميع</span>
+      </button>
+      <button id="btnStop" class="recorder-side hidden">
+        <span class="control-icon" aria-hidden="true">■</span><span>إنهاء</span>
+      </button>
+    </div>
+    <div id="subrow">
+      <button id="btnListen">استمع</button>
+      <button id="btnListenWord">من الكلمة</button>
+      <button id="btnReveal" class="hidden">اكشف الآية</button>
+      <button id="btnReset2">إعادة</button>
+    </div>
   </div>
-</div>
-<div id="fixstack"><div id="errbox"></div><button id="stopaud">⏹ إيقاف الصوت</button><button id="openChrome">🌐 افتح في Chrome</button></div>
 
-<nav id="tabs">
-  <button data-v="view-tasmee" class="on"><span class="ic">🎤</span>تسميع</button>
-  <button data-v="view-progress"><span class="ic">📈</span>تقدّمي</button>
-  <button data-v="view-test"><span class="ic">📝</span>اختبار</button>
-  <button data-v="view-settings"><span class="ic">⚙️</span>إعدادات</button>
-</nav>
+  <nav id="tabs" aria-label="أقسام تسميع">
+    <button type="button" data-v="view-tasmee" data-title="تسميع" aria-controls="view-tasmee" aria-current="page" class="on"><span class="mic-icon" aria-hidden="true"></span>تسميع</button>
+    <button type="button" data-v="view-progress" data-title="تقدّمي" aria-controls="view-progress"><span class="ic" aria-hidden="true">▥</span>تقدّمي</button>
+    <button type="button" data-v="view-test" data-title="اختبار" aria-controls="view-test"><span class="ic test-icon" aria-hidden="true">✓</span>اختبار</button>
+    <button type="button" data-v="view-settings" data-title="الإعدادات" aria-controls="view-settings"><span class="ic" aria-hidden="true">⚙︎</span>الإعدادات</button>
+  </nav>
+</footer>
+<div id="fixstack"><div id="errbox"></div><button id="stopaud">إيقاف الصوت</button><button id="openChrome">افتح في Chrome</button></div>
