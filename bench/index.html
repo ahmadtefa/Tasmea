@@ -124,6 +124,33 @@ function score(ref,got){
   return {hit:Math.min(hit,R.length),total:R.length,pct:R.length?Math.round(100*Math.min(hit,R.length)/R.length):0};
 }
 function showScore(s){return s.hit+' من '+s.total+' كلمة ('+s.pct+'٪)'}
+/* per word alignment against the ayah: which words he said right, wrong, or missed */
+function alignRef(ref,got){
+  const R=normWords(ref),G=normWords(got);
+  const n=R.length,m=G.length;
+  const d=[];for(let i=0;i<=n;i++){d.push(new Array(m+1).fill(0))}
+  for(let i=1;i<=n;i++)d[i][0]=i; for(let j=1;j<=m;j++)d[0][j]=j;
+  for(let i=1;i<=n;i++)for(let j=1;j<=m;j++)
+    d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(R[i-1]===G[j-1]?0:1));
+  const out=[];let i=n,j=m;
+  while(i>0||j>0){
+    if(i>0&&j>0&&d[i][j]===d[i-1][j-1]+(R[i-1]===G[j-1]?0:1)){
+      out.push({w:R[i-1],status:R[i-1]===G[j-1]?'ok':'wrong',got:G[j-1]});i--;j--;
+    }else if(i>0&&d[i][j]===d[i-1][j]+1){out.push({w:R[i-1],status:'missing',got:''});i--}
+    else {out.push({w:'',status:'extra',got:G[j-1]});j--}
+  }
+  return out.reverse();
+}
+function renderDiff(ref,got){
+  const a=alignRef(ref,got);
+  return '<div style="line-height:2.4">'+a.map(x=>{
+    if(x.status==='extra')return '<span style="color:#a3312b">['+x.got+']</span>';
+    if(x.status==='ok')return '<span class="ok" style="background:#e3f3ea;border-radius:6px;padding:1px 4px">'+x.w+'</span>';
+    if(x.status==='missing')return '<span style="background:#f3ecdd;border-radius:6px;padding:1px 4px" title="لم يُسمع">'+x.w+' ✗</span>';
+    return '<span class="bad" style="background:#fbe6e3;border-radius:6px;padding:1px 4px" title="سمع: '+x.got+'">'+x.w+'</span>';
+  }).join(' ')+'</div>'+
+  '<p class="note">أخضر: صحيح — أحمر: سمعه غلط (تحت المؤشر) — بيج: لم يسمعه — بين قوسين: كلمة زائدة.</p>';
+}
 
 /* ---------- model loading (explicit, part by part) ---------- */
 let session=null, W=null, B=null, TOK=null, FB=null, WIN=null;
@@ -208,7 +235,7 @@ let ctx=null,proc=null,srcNode=null,stream=null,chunks=[],recording=false;
 const recBtn=document.getElementById('rec'), stopBtn=document.getElementById('stop'), recState=document.getElementById('recState');
 const outModel=document.getElementById('outModel');
 async function startRec(){
-  outModel.innerHTML=''; recState.textContent='جاري التسجيل… اقرأ الآية ثم اضغط أوقف';
+  outModel.innerHTML=''; recState.textContent='جاري التسجيل… اقرأ الآية، ثم اضغط «أوقف».';
   stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   ctx=new AudioContext({sampleRate:16000});
   srcNode=ctx.createMediaStreamSource(stream);
@@ -228,7 +255,7 @@ async function stopRec(){
 }
 async function runModel(x){
   try{
-    recState.textContent='تحويل الصوت…';
+    recState.textContent='جاري تحليل الصوت وتشغيل النموذج…';
     const t0=performance.now(); const {out,frames}=melOf(x); const tMel=performance.now()-t0;
     const t1=performance.now();
     const mel=new ort.Tensor('float32',out,[1,80,frames]);
@@ -245,7 +272,9 @@ async function runModel(x){
       '<tr><td>المطابقة</td><td><b>'+showScore(s)+'</b></td></tr>'+
       '<tr><td>الزمن</td><td>mel '+Math.round(tMel)+' مللي ثانية، النموذج '+Math.round(tEnc)+' مللي ثانية، فك الحروف '+Math.round(tCtc)+' مللي ثانية</td></tr>'+
       '<tr><td>سرعة</td><td>'+((tEnc/1000)/dur).toFixed(3)+' من زمن الصوت (أقل = أسرع)</td></tr>'+
-      '</table>';
+      '</table>'+
+      '<div style="margin-top:10px">'+renderDiff(AYAT[+sel.value].t,txt)+'</div>'+
+      '<p class="warn" style="margin-top:10px">'+verdict(tEnc/1000/dur)+'</p>';
     recState.textContent='تم';
     window.__lastModel={txt,pct:s.pct,tEnc:Math.round(tEnc),tMel:Math.round(tMel),dur};
     updateCmp();
@@ -275,6 +304,12 @@ curBtn.addEventListener('click',()=>{
   };
   r.start();
 });
+function verdict(rtf){
+  if(rtf<0.3)return 'على هذا الجهاز النموذج أسرع من الصوت '+Math.round(1/rtf)+' مرات — صالح للاستخدام المباشر.';
+  if(rtf<0.8)return 'على هذا الجهاز النموذج يعمل قريبًا من زمن الصوت ('+rtf.toFixed(2)+'×) — ممكن لكن هامشه ضيق.';
+  if(rtf<1.5)return 'على هذا الجهاز النموذج أبطأ من الصوت قليلًا ('+rtf.toFixed(2)+'×) — لا يصلح للتصحيح المباشر كما هو.';
+  return 'على هذا الجهاز النموذج أبطأ من الصوت '+rtf.toFixed(1)+' مرات — غير صالح للاستخدام المباشر داخل الصفحة، ويحتاج نسخة أصلية (APK).';
+}
 function updateCmp(){
   const m=window.__lastModel,c=window.__lastCur; const el=document.getElementById('cmp');
   if(!m&&!c){el.textContent='لسه ما فيش قياس.';return}
