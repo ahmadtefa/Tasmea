@@ -44,11 +44,15 @@ footer a{color:var(--green2)}
 <div class="card">
   <h2>١) النموذج</h2>
   <p class="note">نموذج <span class="mono">mohammed/fastconformer-quran-ar</span> مضبوط على التلاوة، محوَّل إلى صيغة تعمل داخل المتصفح بقياس int8.</p>
-  <div class="warn">التحميل <b>١٣٢ ميجابايت</b>، مرة واحدة على الجهاز، ويحتاج إنترنت. لا يبدأ التحميل إلا بضغطك على الزر. على بيانات الجوال انتظر شبكة واي فاي.</div>
+  <div class="warn">الملف <b>١٣٢ ميجابايت</b>، تحمّله مرة واحدة على الجهاز. صفحة الإصدار تفتح في المتصفح، وبعد التحميل اختار الملف من هنا. لا يتحمّل شيء تلقائيًا.</div>
   <div class="row" style="margin-top:10px">
-    <button id="dl">حمّل النموذج (١٣٢ ميجابايت)</button>
-    <span id="dlState" class="note">لم يبدأ التحميل</span>
+    <a id="dlLink" href="https://github.com/khaledabdelsame84-create/Tasmea/releases/download/fc-quran-int8-v1/quran-fastconformer-int8.onnx" target="_blank" rel="noopener"><button class="ghost">١. حمّل ملف النموذج (١٣٢ ميجابايت)</button></a>
+    <label class="ghost" style="display:inline-block;padding:11px 16px;border:1px solid var(--green2);border-radius:10px;cursor:pointer;background:#fff;color:var(--green)">
+      ٢. اختار الملف
+      <input id="file" type="file" accept=".onnx,application/octet-stream" style="display:none">
+    </label>
   </div>
+  <div class="row" style="margin-top:8px"><span id="dlState" class="note">لم يُحمَّل النموذج بعد</span></div>
   <div class="bar"><i id="dlBar"></i></div>
 </div>
 
@@ -124,36 +128,39 @@ function showScore(s){return s.hit+' من '+s.total+' كلمة ('+s.pct+'٪)'}
 /* ---------- model loading (explicit, part by part) ---------- */
 let session=null, W=null, B=null, TOK=null, FB=null, WIN=null;
 const BASE='model/';
-const dlBtn=document.getElementById('dl'), dlState=document.getElementById('dlState'), dlBar=document.getElementById('dlBar');
+const dlState=document.getElementById('dlState'), dlBar=document.getElementById('dlBar'), fileIn=document.getElementById('file');
 async function getBuf(name){
   const r=await fetch(BASE+name); if(!r.ok)throw new Error(name+' '+r.status); return new Uint8Array(await r.arrayBuffer());
 }
-async function loadModel(){
-  dlBtn.disabled=true; dlState.textContent='جاري تحميل الملفات الصغيرة…';
+async function loadAux(){
   const man=JSON.parse(new TextDecoder().decode(await getBuf('manifest.json')));
   TOK=JSON.parse(new TextDecoder().decode(await getBuf('tokens.json')));
   FB=new Float32Array((await getBuf('fb.bin')).buffer);
   WIN=new Float32Array((await getBuf('win.bin')).buffer);
-  const wb=await getBuf('ctc_w.bin'), bb=await getBuf('ctc_b.bin');
-  W=new Float32Array(wb.buffer); B=new Float32Array(bb.buffer);
-  const total=man.size; let got=0; const chunks=[];
-  for(let i=0;i<man.parts.length;i++){
-    dlState.textContent='تحميل النموذج: جزء '+(i+1)+' من '+man.parts.length+' — '+(got/1048576).toFixed(1)+' من '+(total/1048576).toFixed(0)+' ميجابايت';
-    const buf=await getBuf(man.parts[i]); chunks.push(buf); got+=buf.length;
-    dlBar.style.width=Math.round(100*got/total)+'%';
-  }
-  const all=new Uint8Array(got); let off=0; for(const c of chunks){all.set(c,off); off+=c.length}
-  dlState.textContent='جاري تشغيل النموذج…';
-  const t0=performance.now();
-  ort.env.wasm.numThreads=1;
-  session=await ort.InferenceSession.create(all.buffer,{executionProviders:['wasm']});
-  const ms=Math.round(performance.now()-t0);
-  dlState.innerHTML='النموذج جاهز <span class="mono">('+(got/1048576).toFixed(0)+' ميجابايت، تحميل وتشغيل '+ms+' مللي ثانية)</span>';
-  dlBar.style.width='100%';
-  document.getElementById('rec').disabled=false;
-  window.__modelReady=true;
+  W=new Float32Array((await getBuf('ctc_w.bin')).buffer);
+  B=new Float32Array((await getBuf('ctc_b.bin')).buffer);
+  return man;
 }
-dlBtn.addEventListener('click',()=>{loadModel().catch(e=>{dlState.textContent='فشل التحميل: '+e.message})});
+async function useFile(file){
+  try{
+    dlState.textContent='جاري تشغيل النموذج من الملف…'; dlBar.style.width='60%';
+    const man=await loadAux();
+    const buf=new Uint8Array(await file.arrayBuffer());
+    if(man&&man.size&&Math.abs(buf.length-man.size)>1){
+      dlState.innerHTML='<span class="bad">حجم الملف '+Math.round(buf.length/1048576)+' ميجابايت، والمتوقع '+Math.round(man.size/1048576)+' — تأكد أنه الملف الصحيح.</span>';
+      dlBar.style.width='0'; return;
+    }
+    const t0=performance.now();
+    ort.env.wasm.numThreads=1;
+    session=await ort.InferenceSession.create(buf.buffer,{executionProviders:['wasm']});
+    const ms=Math.round(performance.now()-t0);
+    dlBar.style.width='100%';
+    dlState.innerHTML='النموذج جاهز <span class="mono">('+Math.round(buf.length/1048576)+' ميجابايت، تشغيل '+ms+' مللي ثانية)</span>';
+    document.getElementById('rec').disabled=false;
+    window.__modelReady=true;
+  }catch(e){dlState.textContent='فشل: '+e.message; console.error(e)}
+}
+fileIn.addEventListener('change',()=>{const f=fileIn.files&&fileIn.files[0]; if(f)useFile(f)});
 
 /* ---------- mel front end, NeMo compatible ---------- */
 function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
