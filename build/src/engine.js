@@ -56,7 +56,9 @@ function step(st,toks,force){
   }
  }
  if(!rep&&!st.strict){ /* forward anchor: his words belong further ahead (a recognizer restart dropped the opening, or he continued while the app was busy) - jump to where he actually is instead of sitting on an old word */
-  const lim=Math.min(N-3,st.pos+40);
+  /* twelve words, not forty: the anchor exists for a dropped opening, and a forty word jump on
+     three common words moved him across a passage he had not read */
+  const lim=Math.min(N-3,st.pos+12);
   for(let p=st.pos+1;p<=lim;p++){
    let mm=true;
    for(let j=0;j<3;j++){const t=toks[st.cur+j];const ew=e[p+j];

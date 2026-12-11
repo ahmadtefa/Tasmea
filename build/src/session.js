@@ -152,9 +152,10 @@ function buildFlags(){
     bsm[i]=!!w.bsm;
     first[i]=(w.ay===0||w.ay===1)&&(i===0||words[i-1].sura!==w.sura);
   });
-  /* the local engine stays forgiving until its accuracy is measured on a device: strict mode
-     removed every recovery path in step() and froze the pointer on one misheard word */
-  return {first,bsm,strict:false};
+  /* «مفيش أي تساهل في القرآن الكريم» (أحمد، ١١ ديسمبر ٢٠٢٦): the matcher is strict in every mode.
+     A misheard word is a mistake, a lost word is a mistake, and a less accurate engine shows in the
+     score instead of being hidden behind a forgiving match. */
+  return {first,bsm,strict:true};
 }
 
 function wordsKey(){return words.length?(words[0].sura+':'+words[0].ay+'→'+words[words.length-1].sura+':'+words[words.length-1].ay+'#'+words.length):'none'}
@@ -313,12 +314,24 @@ function committedN(){
   let n=0;for(let i=0;i<words.length;i++)if(rev[i])n++;
   return n;
 }
+/* words of the range recited correctly: revealed by a match and not recorded as a mistake. The
+   report and the ring both read this, and the denominator is every word of the range, so a session
+   that stopped after ten words can never read 100٪. */
+function correctN(){
+  const bad={};for(const e of errCount)if(e&&e.idx!==undefined)bad[e.idx]=1;
+  let n=0;for(let i=0;i<words.length;i++)if(rev[i]&&!bad[i])n++;
+  return n;
+}
 let comN=-1,comAt=0;
 function updAcc(){
   const total=words.length; if(!total){ $('accPct').textContent='—'; $('ringFg').style.strokeDashoffset=100.5; return; }
-  const said=creditedN();
-  const pct = said>0 ? Math.round(100*(said-errCount.length)/said) : 100;
-  $('accPct').textContent = said>0 ? pct+'٪' : '—';
+  /* the score is the words of the range recited correctly over every word of the range. It used to
+     be (credited - mistakes) / credited, so two credited words with no mistake read 100٪ and an
+     empty session read 100٪ as well */
+  const said=correctN();
+  const idle=!said&&!errCount.length&&!!st&&st.pos===0;
+  const pct=said>=total?100:Math.floor(100*said/total);
+  $('accPct').textContent = idle?'—':(pct+'٪');
   $('ringFg').style.strokeDashoffset = 100.5*(1-Math.max(0,Math.min(1,pct/100)));
 }
 function updStats(){
@@ -637,27 +650,6 @@ const LOW_SPEECH_CONFIDENCE=0.55;
 let uncertainError=null;
 
 function needsClearerSpeech(error){
-  if(rec?.local){
-    const attempt=rec.results.length;
-    const previous=uncertainError;
-    if(previous&&previous.recSeq===recSeq&&previous.idx===error.idx){
-      /* the same word failed the same way on a later segment: that is the confirmation */
-      if(previous.kind===error.kind&&previous.said===error.said&&previous.attempt!==attempt)return false;
-      /* a different reading of the same word gets one more chance, then the card comes anyway:
-         holding the pointer forever left him reciting into a word the app would not leave */
-      if((previous.tries||1)>=2)return false;
-      uncertainError={idx:error.idx,kind:error.kind,said:error.said,recSeq,attempt,tries:(previous.tries||1)+1};
-      st.cur=flat().length;
-      tent=st.pos;
-      setMsg('لم أتأكد مما سمعته عند '+wHere(words[error.idx])+' — أعد من نفس الموضع');
-      return true;
-    }
-    uncertainError={idx:error.idx,kind:error.kind,said:error.said,recSeq,attempt,tries:1};
-    st.cur=flat().length;
-    tent=st.pos;
-    setMsg('لم أتأكد مما سمعته عند '+wHere(words[error.idx])+' — أعد من نفس الموضع');
-    return true;
-  }
   if(error.confidence==null||error.confidence>=LOW_SPEECH_CONFIDENCE)return false;
   if(!error.final)return true;
   const previous=uncertainError;
@@ -975,15 +967,20 @@ function onWords(){
   if(SET.taj){const note=tajCheck();if(note){const tn=$('tajnote');tn.textContent=note;tn.style.display='block';clearTimeout(tn._t);tn._t=setTimeout(()=>{tn.style.display='none'},7000)}}
   const sim2=clone(st);const ev2=step(sim2,all,false);
   tent=sim2.pos;const er=ev2.find(x=>x.type==='err');
+  /* Only the words this hypothesis actually matched are recited. The forward anchor moves the
+     pointer past words that were never heard (a restart that dropped the opening), and crediting
+     everything up to the tentative pointer made one delivery mark a whole passage as recited: the
+     report then read 100٪ with no mistakes. */
+  const tentOK=[];for(const ev of ev2){if(ev.type==='ok')tentOK.push(ev.idx);else break}
   /* whatever this hypothesis showed as recited stays recited */
-  if(tent>st.pos){for(let k=st.pos;k<tent&&k<seen.length;k++){seen[k]=true;if(k>seenMax)seenMax=k}markRange(st.pos,tent-1)}
+  if(tentOK.length){for(const k of tentOK){if(k>=0&&k<seen.length){seen[k]=true;if(k>seenMax)seenMax=k}}markRange(tentOK[0],tentOK[tentOK.length-1])}
   /* The screen must never claim a word the pointer has not reached. When he recites two ayahs
      without a pause the recognizer sends interim hypotheses only, and the committed pointer, which
      moved only on finals, stayed at the start of ayah 11 while ayahs 11 and 12 were painted green.
      The next card then named ayah 11 and the shaikh played there. The tentative pointer comes from
      the same evidence the paint uses, so it commits: no word is ever green behind the pointer. */
   if(tent>st.pos){
-    for(let k=st.pos;k<tent&&k<rev.length;k++)rev[k]=true;
+    for(const k of tentOK)if(k>=0&&k<rev.length)rev[k]=true;
     st.pos=tent;st.cur=sim2.cur;if(st.pos>maxPos)maxPos=st.pos;
     if(st.pos>posB){lastProg=Date.now();stallRestarts=0;hideStall()}
   }
@@ -1347,15 +1344,17 @@ function repHTML(errs){
   if(!errs.length)return '<li>ما شاء الله، بدون أخطاء ✅</li>';
   return errs.map(e=>'<li>'+(e.ay===0?'البسملة':'آية '+e.ay)+(parts.length>1?' — '+sname(e.sura):'')+': الصحيح «'+e.exp+'»'+(e.said?' وأنت قلت «'+e.said+'»':' (نسيان أو تخطٍّ)')+'</li>').join('');
 }
-function gradeSession(done){
-  /* score what he actually recited: a session ended after nine words must never report
-     the whole hizb as recited (it used to score total=words.length and congratulate him) */
-  const reached=(done===undefined)?words.length:Math.max(0,Math.min(done,words.length));
-  const total=reached;
+function gradeSession(){
+  /* Every word of the range recited correctly over every word of the range. The old form divided by
+     how far he got, so a session that stopped after nine words read 100٪, and a finished range read
+     100٪ even with three mistakes because 1197/1200 rounds to 100. Missing words now count as
+     missing, a wrong word is not correct, and nothing recognised is 0٪ and not «بدون أخطاء». */
+  const total=words.length;
   const wrong=errCount.length;
-  const score=Math.max(0,total-wrong);
-  const pct=total?Math.round(100*score/total):0;
-  return {total, wrong, score, pct, grade: gradeOf(pct)};
+  const score=correctN();
+  const heard=score>0||wrong>0;
+  const pct=total?(score>=total?100:Math.floor(100*score/total)):0;
+  return {total, wrong, score, pct, heard, grade: gradeOf(pct)};
 }
 function countRecitedAyahs(){
   const completed=new Set();
@@ -1378,7 +1377,7 @@ function finish(){
   const completedAll=st&&words.length>0&&st.pos>=words.length;
   const errs=errCount.slice();
   const doneN=st?Math.min(words.length,st.pos):0;
-  const g=gradeSession(completedAll?words.length:doneN);
+  const g=gradeSession();
   const durSec=sessStart?Math.round((Date.now()-sessStart)/1000):0;
   const p=parts[0];
   /* the end screen is exactly when he wants to look at what he did: keep the words he recited
@@ -1401,16 +1400,19 @@ function finish(){
       score:g.score, pct:g.pct, durSec, riwaya:SET.riwaya});
     saveHistory();
   }
-  const gline=completedAll
-    ?('النتيجة: '+g.score+'/'+g.total+' ('+g.pct+'٪) — '+g.grade)
-    :('أوقفت الجلسة عند '+arNum(doneN)+' من '+arNum(words.length)+' كلمة — أخطأت في '+arNum(g.wrong)+'. لا نسبة لأن النطاق لم يكتمل.');
+  const gline=!g.heard
+    ?('لم يُسمع شيء في هذه الجلسة — ٠ من '+arNum(g.total)+' كلمة')
+    :('النتيجة: '+g.score+'/'+g.total+' ('+g.pct+'٪) — '+g.grade
+      +(completedAll?'':' — وقفت عند '+arNum(doneN)+' من '+arNum(words.length)+' كلمة')
+      +(g.wrong?' — أخطأت في '+arNum(g.wrong):''));
+  const repList=g.heard?repHTML(errs):'<li>لم يتعرّف البرنامج على كلام في هذه الجلسة — تأكد من الميكروفون واقرأ بصوت واضح.</li>';
   // auto-advance to next page (page-mode tasmee sessions)
   const autoNextPage = SET.autoNext && sessMode==='tasmee' && completedAll && selMode==='page' && curPage<604;
   if(autoNextPage){
     const old=curPage;
     curPage++; const pi=$('pageNum'); if(pi)pi.value=curPage;
     parts=[];load();
-    $('report').innerHTML=repHTML(errs);
+    $('report').innerHTML=repList;
     $('repExtra').innerHTML='<p><b>'+gline+'</b></p>';
     $('rep').style.display='block';
     setMsg('أتممت صفحة '+arD(old)+' ✅ — التالية: صفحة '+arD(curPage)+' — '+gline);
@@ -1422,7 +1424,7 @@ function finish(){
     const oldName=sname(p.sura);
     suraSel.value=p.sura+1;fromInp.value=1;toInp.value=suraData(p.sura+1).a.length;
     parts=[];load();
-    $('report').innerHTML=repHTML(errs);
+    $('report').innerHTML=repList;
     $('repExtra').innerHTML='<p><b>'+gline+'</b></p>';
     $('rep').style.display='block';
     setMsg('أتممت '+oldName+' ✅ — التالية: '+sname(p.sura+1)+' — '+gline);
@@ -1434,7 +1436,7 @@ function finish(){
     parts=missAys.map(k=>{const[s,a]=k.split(':').map(Number);return{sura:s-1,from:a,to:a}});
     sessMode='review-round';
     load();setUI();
-    $('report').innerHTML=repHTML(errs);
+    $('report').innerHTML=repList;
     $('repExtra').innerHTML='<p><b>'+gline+'</b></p><p>نعيد الآن الآيات التي أخطأت فيها ('+missAys.length+' آية).</p>';
     $('rep').style.display='block';
     setMsg('جولة إعادة على الآيات التي أخطأت فيها — اضغط «ابدأ»');
@@ -1442,7 +1444,7 @@ function finish(){
   }
   const khatma = completedAll&&((selMode==='page'&&curPage===604)||(parts.length===1&&p.to===suraData(p.sura).a.length&&p.sura===113));
   setUI();
-  $('report').innerHTML=repHTML(errs);
+  $('report').innerHTML=repList;
   $('repExtra').innerHTML='<p><b>'+gline+'</b>'+(durSec?' — المدة: '+Math.floor(durSec/60)+' د':'')+'</p>';
   $('rep').style.display='block';
   setMsg(completedAll?(khatma?'ختمت المصحف كله، ما شاء الله، تقبّل الله 🤲':'أتممت '+(selMode==='page'?'صفحة '+arD(curPage):'النطاق')+' ✅ — '+gline):('انتهت الجلسة — '+gline));
