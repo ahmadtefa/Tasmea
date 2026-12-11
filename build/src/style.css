@@ -293,3 +293,15 @@ body.theme-b #stallbar b{color:#e3c766}
 }
 
 #offlineInstall{max-width:100%;font-size:inherit}
+
+/* ---------- focus while listening: only the ayat, and two small controls ---------- */
+#focusbar{display:none}
+body.focus #apphead,body.focus #actions,body.focus #tabs{display:none!important}
+/* the footer keeps its place in the layout and holds only these two controls, so nothing floats
+   over the ayat and no invisible element sits on top of the text */
+body.focus #focusbar{display:flex;justify-content:center;align-items:center;gap:12px;
+  padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--tabs-bg)}
+body.focus #focusbar button{min-height:46px;min-width:116px;padding:0 18px;border-radius:14px;
+  border:1px solid var(--line);background:var(--sec-bg);color:var(--sec-fg);font-family:inherit;
+  font-size:calc(15px*var(--fs,1));font-weight:700}
+body.focus #focusbar #focusStop{background:var(--primary);color:#fff;border-color:transparent}

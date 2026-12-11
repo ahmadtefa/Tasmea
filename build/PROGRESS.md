@@ -471,3 +471,11 @@ Audit numbers on v17.22 said 506 of 1208 interim partials were dropped by the gu
 - `node build/test/score_test.js` is 19 checks now: the four readings, strict in both modes, exact match with the normalised forms, one letter different is a mistake, a stopped transcript raises no card, a word missing between two recognised words cards.
 - Cost, stated plainly: with exact matching the local engine's own slips become mistakes, each one a card and a clip. That is the decision; the new counter is how we see how often.
 - index.html 3556890 bytes, APP_VER '17.53'.
+
+## v17.54 / sw tasmee-v17-76 — focus while listening: the ayat, and two controls (Dec 11, 22:20)
+- He asked for a focus mode during listening: everything off the screen except the ayat and two small controls, and all of it back the moment the session stops.
+- `body.focus` while `running && !paused`, set from `setUI()` so every path in and out of a session goes through one place: `#apphead` (title, range card, strip, counter and ring), `#actions` (the mic, pause and stop, and استمع / من الكلمة / إعادة) and `#tabs` are `display:none`. The footer keeps its place in the layout and holds only the two controls, so nothing floats over the text and no invisible element sits on top of it.
+- The two controls are «إيقاف» and «إنهاء», 46 px high and 116 px wide, centred in the footer. «إنهاء» runs the same stop flow as the old button (including the local engine's last segment) and «إيقاف» calls the same pause; pausing or finishing removes the class and every control comes back exactly where it was.
+- `#stallbar`, `#errbox` and `#stopaud` still position themselves from the footer height, which the footer reports on its own, so they sit above the focus bar without a special case.
+- Rendered at 390x844 from the built page: the running frame shows only the ayat and the two controls, and the paused frame is identical in layout to v17.53's session screen (header, range card, strip, 58٪ ring, «متابعة التسميع», استمع / من الكلمة / إعادة, tabs).
+- index.html 3558615 bytes, APP_VER '17.54'.

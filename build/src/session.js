@@ -1475,6 +1475,12 @@ function updateMicStatus(){
 }
 function setUI(){
   const bM=$('btnMain'),t=$('btnMainTxt'),bP=$('btnPause'),bS=$('btnStop'),m=$('msg');
+  /* focus while listening: the range card, the strip, the counter, the big buttons and the tabs
+     all leave the screen, and only the ayat and the two small controls stay. Pausing or finishing
+     puts every one of them back exactly as it was. */
+  const focus=!!(running&&!paused);
+  if(document.body.classList.contains('focus')!==focus)document.body.classList.toggle('focus',focus);
+  const fp=$('focusPause');if(fp)fp.textContent=paused?'استكمال':'إيقاف';
   updateMicStatus();
   refreshOfflineControls();
   bP.classList.toggle('is-paused',paused);

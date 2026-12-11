@@ -428,6 +428,8 @@ $('btnStop').onclick=async ()=>{
   }
   finish();
 };
+$('focusPause').onclick=()=>{if(paused)resumeSession();else pauseSession()};
+$('focusStop').onclick=()=>{const b=$('btnStop');if(b)b.click()};
 $('btnReset2').onclick=()=>{running=false;paused=false;restoreOffer=false;busy=false;resumeSeq++;killRec();stopAudio();releaseWake();load();setUI()};
 $('btnListen').onclick=()=>{
   const p0=parts[0]||{sura:+suraSel.value,from:Math.max(1,+fromInp.value||1),to:Math.min(suraData(+suraSel.value).a.length,Math.max(1,+toInp.value||1))};
