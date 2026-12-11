@@ -1,0 +1,44 @@
+{
+  "name": "quran-fastconformer-int8.onnx",
+  "file": "quran-fastconformer-int8.onnx",
+  "size": 132305118,
+  "sha256": "2daa42e649c460af42d35455e382967c648bc6e5fb0f48d1c232df85550d796d",
+  "model": "mohammed/fastconformer-quran-ar",
+  "modelUrl": "https://huggingface.co/mohammed/fastconformer-quran-ar",
+  "license": "CC-BY-4.0",
+  "base": "nvidia/stt_ar_fastconformer_hybrid_large_pcd_v1.0 (NVIDIA FastConformer Hybrid Large)",
+  "checkpoint": "phase3_full/phase3_full_wer0.0014.nemo",
+  "quantization": "onnxruntime dynamic quantization, QUInt8 weights, exported from NeMo with torch.onnx dynamo exporter",
+  "inputs": {
+    "mel": [
+      1,
+      80,
+      "T"
+    ],
+    "length": [
+      1
+    ]
+  },
+  "outputs": {
+    "encoder": [
+      1,
+      512,
+      "T/8"
+    ]
+  },
+  "ctc": {
+    "classes": 1025,
+    "blank": 1024,
+    "weights": "1025x512",
+    "tokens": 1024
+  },
+  "note": "Benchmark only. The shipped app (index.html) does not use this model.",
+  "aux": {
+    "ctc_w.bin": "1025x512 float32 row-major",
+    "ctc_b.bin": "1025 float32",
+    "fb.bin": "80x257 float32 mel filterbank",
+    "win.bin": "400 float32 hann window",
+    "tokens.json": "1024 SentencePiece tokens, id order"
+  },
+  "hosting": "not in this repo: GitHub Pages refuses the build with files this size (build errored 2026-12-11 13:24). The same bytes are a release asset: https://github.com/khaledabdelsame84-create/Tasmea/releases/download/fc-quran-int8-v1/quran-fastconformer-int8.onnx"
+}
