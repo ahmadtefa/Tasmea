@@ -62,7 +62,7 @@ class _TasmeePageState extends State<TasmeePage> with WidgetsBindingObserver {
   int _failStreak = 0;
   int _emptyStreak = 0;
 
-  static const String kShellVer = '1.2.4 (14)';
+  static const String kShellVer = '1.2.5 (15)';
 
   @override
   void initState() {
@@ -374,10 +374,13 @@ class _TasmeePageState extends State<TasmeePage> with WidgetsBindingObserver {
           c.addJavaScriptHandler(
             handlerName: 'localMicStart',
             callback: (args) async {
-              if (!_foreground || args.length != 1 || args.first is! int)
-                return 'audio-capture';
+              if (!_foreground || args.length != 1 || args.first is! int) {
+                return {'code': 'audio-capture', 'detail': 'foreground/argument'};
+              }
               await _onStop();
-              return _localMic.start(args.first as int);
+              final code = await _localMic.start(args.first as int);
+              if (code == null) return null;
+              return {'code': code, 'detail': _localMic.lastError ?? ''};
             },
           );
           c.addJavaScriptHandler(

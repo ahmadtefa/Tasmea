@@ -13,6 +13,10 @@ class LocalMicrophone {
   Future<void> _queue = Future<void>.value();
   StreamSubscription<Uint8List>? _subscription;
   int? _token;
+  bool _recording = false;
+
+  /// The last capture failure verbatim, so the page can show why instead of a bare code.
+  String? lastError;
 
   Future<T> _serial<T>(Future<T> Function() action) {
     final result = _queue.then((_) => action());
@@ -21,8 +25,20 @@ class LocalMicrophone {
   }
 
   Future<String?> start(int token) => _serial(() async {
-        await _stop();
-        if (!await _recorder.hasPermission()) return 'not-allowed';
+        lastError = null;
+        try {
+          await _stop();
+        } catch (error) {
+          lastError = 'stop: $error';
+        }
+        var allowed = false;
+        try {
+          allowed = await _recorder.hasPermission();
+        } catch (error) {
+          lastError = 'permission: $error';
+          return 'not-allowed';
+        }
+        if (!allowed) return 'not-allowed';
 
         try {
           final pcm = await _recorder.startStream(
@@ -32,6 +48,7 @@ class LocalMicrophone {
               numChannels: 1,
             ),
           );
+          _recording = true;
           _token = token;
           _subscription = pcm.asyncMap((bytes) async {
             if (_token == token && bytes.isNotEmpty) {
@@ -42,11 +59,15 @@ class LocalMicrophone {
             return bytes;
           }).listen(
             (_) {},
-            onError: (Object _) => _lostInput(token),
+            onError: (Object error) {
+              lastError = 'stream: $error';
+              _lostInput(token);
+            },
             onDone: () => _lostInput(token),
           );
           return null;
-        } catch (_) {
+        } catch (error) {
+          lastError = 'start: $error';
           try {
             await _stop();
           } catch (_) {}
@@ -63,11 +84,23 @@ class LocalMicrophone {
       });
 
   Future<void> _stop() async {
-    final hadInput = _token != null;
+    final hadInput = _token != null || _recording;
     _token = null;
-    await _subscription?.cancel();
+    final subscription = _subscription;
     _subscription = null;
-    if (hadInput) await _recorder.stop();
+    if (subscription != null) {
+      try {
+        await subscription.cancel();
+      } catch (_) {}
+    }
+    if (hadInput) {
+      // Always stop, even after a failed cancel: a recorder left running makes every later
+      // start fail with «audio-capture» until the app is restarted.
+      try {
+        await _recorder.stop();
+      } catch (_) {}
+    }
+    _recording = false;
   }
 
   Future<void> pause() => _serial(() async {
