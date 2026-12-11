@@ -3,7 +3,12 @@ const $ = id => document.getElementById(id);
 const suraSel = $('sura'), fromInp = $('from'), toInp = $('to');
 
 function suraData(i){ return SET.riwaya==='warsh' ? {n:Q[i].n, name:Q[i].name, a:WARSH[i]} : Q[i]; }
-function sname(i){ return Q[i].name.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/ٱ/g,'ا'); }
+/* the two names whose Uthmani rasm spells the hamza the other way round from the name everyone knows */
+const SURA_NAME={34:'سورة سبأ',78:'سورة النبأ'};
+/* NFC first: «آل عمران» is stored as alef + combining madda, and stripping the marks before
+   normalising left a bare alef behind — «ال عمران». The wasla in «ٱلفاتحة» becomes a plain alef. */
+function sname(i){ if(SURA_NAME[i+1])return SURA_NAME[i+1];
+  return Q[i].name.normalize('NFC').replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'').replace(/ٱ/g,'ا'); }
 function p3(n){ return String(n).padStart(3,'0'); }
 function hasTimings(){ return SET.riwaya==='hafs' && (RECITERS.hafs.find(r=>r.id===SET.reciterHafs)||{}).timings; }
 function timingsFor(suraIdx, ay){ return (TM[suraIdx]||[])[ay-1]; }
@@ -51,6 +56,9 @@ let seenMax=-1, userScrollAt=0, progScrollTop=-1, scrollWatch=false;
    behind it, whatever a stale pointer or a rebuilt session thinks */
 let maxPos=0;
 let errKeys={};            /* ayah key -> has a mistake, so the strip never rescans errCount */
+/* word index -> carded as a wrong word in this session: painted red. A word the engine never
+   returned stays a grey box; the colours are display only and never touch the score. */
+let badWords={};
 let stripCur=null;
 /* smooth follow: the screen glides towards the word he is on instead of jumping to it */
 let followRaf=null, followTarget=null;
@@ -360,16 +368,15 @@ function updStats(){
 /* one word's classes: the live session state plus what this session already recited */
 function wordClass(i,showE,follow){
   const w=words[i];
-  const mk=w?sessMap[wid(w)]:0;
+  if(!w)return 'w';
+  const mk=sessMap[wid(w)];
   let c='w';
-  if(i===showE)c+=' bad';
-  else if(mk===2&&!rev[i])c+=' bad';
+  /* heard and wrong: red. Never heard: the grey box — with its text if the pointer already
+     passed it («فيه مربعات فاضية... كلها كلمات عديتها»), empty while it is still ahead. */
+  if(badWords[i]||i===showE||(mk===2&&!rev[i]))c+=' bad';
   else if(rev[i]||seen[i]||mk===1)c+=' ok';
   else if((testHidden||SET.hide)&&
           !(sessMode==='test'&&revealedAyah&&w.sura===revealedAyah.sura&&w.ay===revealedAyah.ay)){c+=' hid';
-    /* «فيه مربعات فاضية... كلها كلمات عديتها»: hiding is for words he has not reached. A word
-       behind the pointer keeps its box but always shows its text, whatever path moved the pointer
-       past it (a recorded mistake, a catch-up jump, the tentative commit). */
     if(i>=0&&i<follow)c+=' past'}
   if(i===follow)c+=' cur';
   return c;
@@ -724,7 +731,8 @@ function handleErr(r){
   lastErrIdx=i;
   diagMiss='«'+w.t+'» ← «'+(r.said||(r.kind||'؟'))+'»';try{if(SET.diag)diagUpd()}catch(_){}
   if(!repeat){
-    errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null,idx:i});
+    if(r.kind==='wrong')badWords[i]=1;
+    errCount.push({ay:w.ay,sura:w.sura,exp:w.t,said:r.kind==='wrong'?r.said:null,idx:i,kind:r.kind});
     errKeys[w.sura+':'+w.ay]=1;
     logMistake(SET.riwaya, w.sura+1, w.ay, w.t, r.kind==='wrong'?r.said:null);
   }
@@ -840,6 +848,27 @@ function bindErrSwipe(){
   }
 }
 function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)return;busy=false;if(running)startRec()},ms)}
+
+/* «أعد الآية»: the pointer goes back to the first word of the ayah he is standing in, that ayah's
+   mistakes leave the session, and the words of the ayah count as not recited again. */
+function replayAyah(){
+  if(!words.length||!st)return;
+  const i=Math.min(st.pos,words.length-1),w=words[i];
+  if(!w)return;
+  const a0=ayStart(i);
+  let a1=a0;
+  while(a1+1<words.length&&words[a1+1].sura===w.sura&&words[a1+1].ay===w.ay)a1++;
+  errAudioTok++;lastErrIdx=-1;showErr=-1;errWord=false;uncertainError=null;
+  pendClear();setPend(null,true);errCardHide();stopAudio();
+  errCount=errCount.filter(e=>!(e.sura===w.sura&&e.ay===w.ay));
+  errKeys={};for(const e of errCount)errKeys[e.sura+':'+e.ay]=1;
+  for(let k=a0;k<=a1;k++){rev[k]=false;seen[k]=false;badWords[k]=0}
+  seenMax=a0-1;
+  st.pos=a0;st.cur=0;tent=a0;maxPos=a0;lastStall=null;
+  if(running||paused){busy=false;resetSpeech();killRec();stallReset();resumeMic(150)}
+  saveState();render();renderStrip();updAcc();updStats();setUI();
+  setMsg('أعد الآية: من كلمة «'+words[a0].t+'» في '+wHere(w)+' — اقرأها من أولها');
+}
 
 /* ---------- tap a word: the session moves there and the shaikh starts from that word ---------- */
 /* He asked for this in his own words: he taps the word he stopped on, the shaikh recites from
@@ -1335,10 +1364,15 @@ function tryRestore(raw){
   maxPos=st.pos;
   showErr=(o.showErr!=null&&o.showErr>=0&&o.showErr<words.length)?o.showErr:-1;
   errCount=Array.isArray(o.errCount)?o.errCount:[];
-  errKeys={};for(let e=0;e<errCount.length;e++)errKeys[errCount[e].sura+':'+errCount[e].ay]=1;
+  errKeys={};badWords={};
+  for(let e=0;e<errCount.length;e++){
+    errKeys[errCount[e].sura+':'+errCount[e].ay]=1;
+    if(errCount[e].kind==='wrong'&&errCount[e].idx!==undefined)badWords[errCount[e].idx]=1;
+  }
   pendPlay=o.pend||null;lastStall=o.last||null;updLW();
   paused=true;running=false;busy=false;restoreOffer=true;
-  setMsg('كمّل من حيث وقفت: '+(curWord()?'كلمة «'+curWord().t+'» في '+wHere(curWord()):'آخر كلمة'));
+  /* the restore bar carries the question and the place, so the red box stays quiet */
+  setMsg('');
   setUI();render();
   saveState();   /* load() clears the stored session: put it back so the next reload can restore too */
   return true;
@@ -1347,7 +1381,35 @@ function tryRestore(raw){
 /* ---------- finish: report, grading, history, auto-next ---------- */
 function repHTML(errs){
   if(!errs.length)return '<li>ما شاء الله، بدون أخطاء ✅</li>';
-  return errs.map(e=>'<li>'+(e.ay===0?'البسملة':'آية '+e.ay)+(parts.length>1?' — '+sname(e.sura):'')+': الصحيح «'+e.exp+'»'+(e.said?' وأنت قلت «'+e.said+'»':' (نسيان أو تخطٍّ)')+'</li>').join('');
+  const g={},order=[];
+  for(const e of errs){
+    const k=e.sura+':'+e.ay;
+    if(!g[k]){g[k]={ay:e.ay,sura:e.sura,items:{},order:[]};order.push(k)}
+    /* the same word missed twice in one ayah is one line with a count, not two identical lines */
+    const ik=norm(e.exp||'')+'|'+(e.said||'');
+    if(!g[k].items[ik]){g[k].items[ik]={e,n:0};g[k].order.push(ik)}
+    g[k].items[ik].n++;
+  }
+  return order.map(k=>{
+    const a=g[k];
+    const items=a.order.map(ik=>{
+      const it=a.items[ik],e=it.e;
+      return '«'+e.exp+'»'+(e.said?' بدل «'+e.said+'»':' لم تُسمع')+(it.n>1?' ('+it.n+' مرات)':'');
+    }).join(' · ');
+    return '<li><b>'+(a.ay===0?'البسملة':'آية '+a.ay)+(parts.length>1?' — '+sname(a.sura):'')+'</b>: '+items+'</li>';
+  }).join('');
+}
+/* words that were carded wrong more than once in this session */
+function repeatedWords(errs){
+  const m={},order=[];
+  for(const e of errs){
+    const k=e.sura+':'+e.ay+':'+norm(e.exp||'');
+    if(!m[k]){m[k]={exp:e.exp,ay:e.ay,sura:e.sura,n:0};order.push(k)}
+    m[k].n++;
+  }
+  const rep=order.map(k=>m[k]).filter(x=>x.n>1);
+  if(!rep.length)return '';
+  return '<h4>كلمات تكررت غلط</h4><ul>'+rep.map(x=>'<li>«'+x.exp+'» — '+(x.ay===0?'البسملة':'آية '+x.ay)+(parts.length>1?' — '+sname(x.sura):'')+' ('+x.n+' مرات)</li>').join('')+'</ul>';
 }
 function gradeSession(){
   /* Every word of the range recited correctly over every word of the range. The old form divided by
@@ -1411,6 +1473,12 @@ function finish(){
       +(completedAll?'':' — وقفت عند '+arNum(doneN)+' من '+arNum(words.length)+' كلمة')
       +(g.wrong?' — أخطأت في '+arNum(g.wrong):''));
   const repList=g.heard?repHTML(errs):'<li>لم يتعرّف البرنامج على كلام في هذه الجلسة — تأكد من الميكروفون واقرأ بصوت واضح.</li>';
+  const rs=$('repScore');
+  if(rs)rs.innerHTML='<div class="res-pct">'+g.pct+'٪</div>'
+    +'<div class="res-big">'+g.score+' من '+g.total+' كلمة — '+g.grade+'</div>'
+    +(g.heard?'':'<div class="res-sub">لم يُسمع شيء في هذه الجلسة</div>');
+  const rw=$('repWords');if(rw)rw.innerHTML=repeatedWords(errs);
+  const btm=$('btnTestMistakes');if(btm)btm.style.display=errs.length?'':'none';
   // auto-advance to next page (page-mode tasmee sessions)
   const autoNextPage = SET.autoNext && sessMode==='tasmee' && completedAll && selMode==='page' && curPage<604;
   if(autoNextPage){
@@ -1455,11 +1523,11 @@ function finish(){
   setMsg(completedAll?(khatma?'ختمت المصحف كله، ما شاء الله، تقبّل الله 🤲':'أتممت '+(selMode==='page'?'صفحة '+arD(curPage):'النطاق')+' ✅ — '+gline):('انتهت الجلسة — '+gline));
   render();          /* the revealed words and the mistakes stay on screen after the stop */
   endPos=st.pos;endErrs=errs.slice();endReport=$('report').innerHTML;endExtra=$('repExtra').innerHTML;endMsg=$('msg').textContent;
-  /* and land on what he actually did, not on the top of the range */
+  /* land on the result itself: the score, the ayahs he missed and the button that tests him on them.
+     the marked words stay right above it, so scrolling up still shows exactly what he recited */
   try{
-    const at=errs.length&&errs[0].idx!==undefined?errs[0].idx:Math.max(0,doneN-1);
-    const anchor=document.querySelectorAll('#text .w')[Math.min(at,words.length-1)];
-    if(anchor&&anchor.scrollIntoView)anchor.scrollIntoView({block:'center'});
+    const rp=$('rep');
+    if(rp&&rp.scrollIntoView)rp.scrollIntoView({block:'start'});
   }catch(_){}
   renderProgress();
 }
@@ -1481,6 +1549,10 @@ function setUI(){
   const focus=!!(running&&!paused);
   if(document.body.classList.contains('focus')!==focus)document.body.classList.toggle('focus',focus);
   const fp=$('focusPause');if(fp)fp.textContent=paused?'استكمال':'إيقاف';
+  const rb=$('restorebar');
+  if(rb){rb.style.display=restoreOffer?'block':'none';
+    const rw=$('restoreWhere');
+    if(rw)rw.textContent=restoreOffer?(curWord()?('عند كلمة «'+curWord().t+'» في '+wHere(curWord())):''):'';}
   updateMicStatus();
   refreshOfflineControls();
   bP.classList.toggle('is-paused',paused);
@@ -1519,7 +1591,7 @@ function startSession(){
   if(paused){resumeSession();return}
   if(!canStartRecognition())return;
   stopAudio();errCardHide();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
-  resetSpeech();dgReset();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();
+  badWords={};resetSpeech();dgReset();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();
   ensureScrollWatch();   /* his first touch must count, even before the first paint */
   startRec();
   stallKick();lastTent=st.pos;

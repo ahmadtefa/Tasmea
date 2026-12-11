@@ -59,11 +59,11 @@ function fillSuraSel(){
   suraSel.innerHTML='';
   Q.forEach((s,i)=>{
     const o=document.createElement('option');o.value=i;
-    o.textContent=(i+1)+' - '+s.name.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'');
+    o.textContent=(i+1)+' - '+sname(i);
     suraSel.appendChild(o);
   });
   const dl=$('dlSura');dl.innerHTML='';
-  Q.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.textContent=(i+1)+' - '+s.name.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'');dl.appendChild(o)});
+  Q.forEach((s,i)=>{const o=document.createElement('option');o.value=i;o.textContent=(i+1)+' - '+sname(i);dl.appendChild(o)});
 }
 suraSel.onchange=()=>{const s=suraData(+suraSel.value);fromInp.value=1;toInp.value=s.a.length;parts=[];load()};
 fromInp.onchange=toInp.onchange=()=>{parts=[];load()};
@@ -430,6 +430,20 @@ $('btnStop').onclick=async ()=>{
 };
 $('focusPause').onclick=()=>{if(paused)resumeSession();else pauseSession()};
 $('focusStop').onclick=()=>{const b=$('btnStop');if(b)b.click()};
+$('btnReplayAyah').onclick=()=>{replayAyah()};
+/* «تحب تكمل من حيث وقفت؟» */
+$('restoreYes').onclick=()=>{if(paused)resumeSession()};
+$('restoreNo').onclick=()=>{clearSaved();restoreOffer=false;parts=[];load();setUI();setMsg('ابدأ من أول النطاق')};
+/* «اختبرني في الأخطاء»: a session over the ayahs he made a mistake in, and nothing else */
+$('btnTestMistakes').onclick=()=>{
+  const keys=[];
+  for(const e of errCount){const k=e.sura+':'+e.ay;if(keys.indexOf(k)<0)keys.push(k)}
+  if(!keys.length)return;
+  parts=keys.map(k=>{const a=k.split(':');return{sura:+a[0],from:+a[1],to:+a[1]}});
+  sessMode='review-round';
+  const rep=$('rep');if(rep)rep.style.display='none';
+  startSession();
+};
 $('btnReset2').onclick=()=>{running=false;paused=false;restoreOffer=false;busy=false;resumeSeq++;killRec();stopAudio();releaseWake();load();setUI()};
 $('btnListen').onclick=()=>{
   const p0=parts[0]||{sura:+suraSel.value,from:Math.max(1,+fromInp.value||1),to:Math.min(suraData(+suraSel.value).a.length,Math.max(1,+toInp.value||1))};
@@ -520,6 +534,42 @@ function boot(){
 boot();
 initOffline();
 window.__TASMEE_OK=true;
+
+/* ---------- surah search: by Arabic name or by number, beside the list and not instead of it ---------- */
+const suraSearch=$('suraSearch'),suraList=$('suraList');
+function suraHits(q){
+  const raw=(q||'').trim();
+  if(!raw)return [];
+  const digits=raw.replace(/[\u0660-\u0669]/g,d=>String('\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'.indexOf(d))).replace(/[^0-9]/g,'');
+  const nq=norm(raw);
+  const out=[];
+  for(let i=0;i<Q.length&&out.length<8;i++){
+    const name=norm(Q[i].name);
+    if((nq&&name.indexOf(nq)>=0)||(digits&&String(i+1).indexOf(digits)===0))out.push(i);
+  }
+  return out;
+}
+function renderSuraList(){
+  const hits=suraHits(suraSearch.value);
+  if(!hits.length){suraList.hidden=true;suraList.innerHTML='';return}
+  suraList.innerHTML=hits.map(i=>'<button type="button" data-i="'+i+'">'+(i+1)+' — '+sname(i)+'</button>').join('');
+  suraList.hidden=false;
+}
+suraSearch.addEventListener('input',renderSuraList);
+suraSearch.addEventListener('focus',renderSuraList);
+suraList.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-i]');
+  if(!b)return;
+  suraSel.value=b.dataset.i;
+  if(suraSel.onchange)suraSel.onchange();
+  suraSearch.value='';suraList.hidden=true;suraList.innerHTML='';
+  suraSearch.blur();
+});
+document.addEventListener('pointerdown',e=>{
+  if(suraList.hidden)return;
+  if(e.target.closest('#suraSearchWrap'))return;
+  suraList.hidden=true;
+});
 
 /* ---------- the Android shell's native recognizer: its own state, and a way out ---------- */
 window.__tasmeeNativeNote=function(note){const el=$('dgShell');if(el)el.textContent=note||'—'};

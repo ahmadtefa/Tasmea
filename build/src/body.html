@@ -22,6 +22,10 @@
     <div class="fld"><label for="from">من آية</label><input id="from" type="number" min="1" value="1" inputmode="numeric"></div>
     <div class="fld"><label for="to">إلى آية</label><input id="to" type="number" min="1" value="7" inputmode="numeric"></div>
   </div>
+  <div id="suraSearchWrap">
+    <input id="suraSearch" type="search" placeholder="ابحث عن سورة بالاسم أو الرقم" aria-label="بحث عن سورة" autocomplete="off">
+    <div id="suraList" role="listbox" aria-label="نتائج البحث" hidden></div>
+  </div>
   </div>
   <div id="strip" aria-hidden="true"></div>
   <div id="headrow">
@@ -74,7 +78,14 @@
         <button id="stallSkip">تخطَّ الكلمة</button>
       </div>
     </div>
-    <div id="rep"><div class="card" style="margin:0;box-shadow:none;padding:0"><b>تقرير الجلسة</b><ul id="report"></ul><div id="repExtra"></div></div></div>
+    <div id="rep"><div class="card" style="margin:0;box-shadow:none;padding:0">
+      <b>نتيجة الجلسة</b>
+      <div id="repScore"></div>
+      <button class="btn" id="btnTestMistakes" style="display:none">اختبرني في الأخطاء</button>
+      <ul id="report"></ul>
+      <div id="repWords"></div>
+      <div id="repExtra"></div>
+    </div></div>
     <div class="tajnote" id="tajnote" style="display:none"></div>
     <p class="small" id="hintLine"></p>
   </section>
@@ -238,7 +249,11 @@
 </div>
 
 <footer id="appFooter">
-  <div id="focusbar" aria-label="تحكم أثناء التسميع">
+  <div id="restorebar" aria-label="استكمال جلسة سابقة">
+  <div class="rb-txt">تحب تكمل من حيث وقفت؟ <b id="restoreWhere"></b></div>
+  <div class="rb-btns"><button type="button" id="restoreYes">كمّل</button><button type="button" id="restoreNo">من البداية</button></div>
+</div>
+<div id="focusbar" aria-label="تحكم أثناء التسميع">
     <button type="button" id="focusPause">إيقاف</button>
     <button type="button" id="focusStop">إنهاء</button>
   </div>
@@ -258,6 +273,7 @@
     <div id="subrow">
       <button id="btnListen">استمع</button>
       <button id="btnListenWord">من الكلمة</button>
+      <button id="btnReplayAyah">أعد الآية</button>
       <button id="btnReveal" class="hidden">اكشف الآية</button>
       <button id="btnReset2">إعادة</button>
     </div>

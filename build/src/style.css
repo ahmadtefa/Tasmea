@@ -305,3 +305,33 @@ body.focus #focusbar button{min-height:46px;min-width:116px;padding:0 18px;borde
   border:1px solid var(--line);background:var(--sec-bg);color:var(--sec-fg);font-family:inherit;
   font-size:calc(15px*var(--fs,1));font-weight:700}
 body.focus #focusbar #focusStop{background:var(--primary);color:#fff;border-color:transparent}
+
+/* ---------- surah search ---------- */
+#suraSearchWrap{position:relative;padding:0 8px 4px}
+#suraSearch{width:100%;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--inp-bg);color:var(--inp-fg);min-height:calc(38px*var(--ts,1));font-family:inherit;font-size:calc(13px*var(--fs,1))}
+#suraList{position:absolute;left:8px;right:8px;top:100%;z-index:30;background:var(--card-bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #0003;max-height:calc(240px*var(--ts,1));overflow:auto;display:flex;flex-direction:column}
+#suraList button{min-height:calc(44px*var(--ts,1));border:0;border-bottom:1px solid var(--line);background:none;color:var(--fg);font-family:inherit;font-size:calc(14px*var(--fs,1));text-align:right;padding:6px 12px}
+#suraList button:last-child{border-bottom:0}
+#suraList button:active{background:var(--sec-bg)}
+
+/* ---------- two colours: heard wrong is red, never heard is a grey box ---------- */
+.w.bad{background:var(--red-soft);color:var(--red);font-weight:700}
+body.theme-b .w.bad{color:#ffb4ac}
+
+/* ---------- the result screen ---------- */
+#repScore .res-pct{font-size:calc(34px*var(--fs,1));font-weight:800;color:var(--green-500);line-height:1.2}
+#repScore .res-big{font-size:calc(15px*var(--fs,1));font-weight:700;margin:2px 0 6px}
+#repScore .res-sub{font-size:calc(13px*var(--fs,1));color:var(--dim)}
+#repWords h4{margin:10px 0 4px;font-size:calc(14px*var(--fs,1));color:var(--red)}
+#repWords ul{margin:0;padding-right:18px;font-size:calc(13.5px*var(--fs,1));line-height:1.9}
+#btnTestMistakes{margin-top:10px}
+
+/* ---------- «تحب تكمل من حيث وقفت؟» ---------- */
+#restorebar{display:none;position:fixed;left:0;right:0;bottom:calc(var(--footer-height,180px) + 8px);z-index:61;
+  max-width:740px;margin:0 auto;width:calc(100% - 20px);background:var(--stat-bg);border:1.5px solid var(--gold);
+  border-radius:12px;padding:10px;box-shadow:0 4px 16px #0005}
+#restorebar .rb-txt{font-size:calc(14px*var(--fs,1));font-weight:700;margin-bottom:8px}
+#restorebar .rb-btns{display:flex;gap:8px}
+#restorebar button{flex:1;min-height:calc(46px*var(--ts,1));border:0;border-radius:10px;font-family:inherit;
+  font-size:calc(14px*var(--fs,1));font-weight:700;background:var(--sec-bg);color:var(--sec-fg)}
+#restorebar #restoreYes{background:var(--primary);color:#fff}
