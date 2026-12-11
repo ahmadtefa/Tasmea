@@ -47,7 +47,7 @@ jobs:
         working-directory: android_app
         run: |
           python3 tool/prepare_offline.py
-          flutter create --project-name tasmee_app --org com.khaled.tasmee --platforms=android --no-pub .
+          flutter create --project-name tasmee_app --org com.khaled.tasmee --platforms=android,ios --no-pub .
           python3 tool/patch_manifest.py
           flutter pub get
           # newer Android Gradle Plugin rejects the old proguard file name used by the webview plugin
@@ -120,7 +120,7 @@ jobs:
         working-directory: android_app
         run: |
           python3 tool/prepare_offline.py
-          flutter create --project-name tasmee_app --org com.khaled.tasmee --platforms=ios --no-pub .
+          flutter create --project-name tasmee_app --org com.khaled.tasmee --platforms=android,ios --no-pub .
           python3 tool/patch_ios.py
           flutter pub get
           dart run flutter_launcher_icons
