@@ -144,7 +144,8 @@ $('btnReset').onclick=()=>{
 /* ---------- progress view ---------- */
 function renderProgress(){
   const total=HISTORY.length;
-  const ayat=HISTORY.reduce((a,h)=>a+(h.parts?h.parts.reduce((x,p)=>x+p[2]-p[1]+1,0):(h.to-h.from+1)),0);
+  // Older entries recorded the selected range without the number of ayahs recited.
+  const ayat=HISTORY.reduce((a,h)=>a+(h.ayahsRecited??0),0);
   const wsum=HISTORY.reduce((a,h)=>a+h.words,0), csum=HISTORY.reduce((a,h)=>a+h.correct,0);
   $('stSessions').textContent=total;
   $('stAyat').textContent=arNum(ayat);
@@ -190,8 +191,8 @@ function renderProgress(){
     const d=new Date(h.ts);
     /* Latin digits, like the rest of the UI: Arabic-Indic ٥ renders as a circle and reads as a zero */
     const dd=d.toLocaleDateString('ar-EG-u-nu-latn',{day:'numeric',month:'short'})+' '+d.toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'});
-    const where=h.parts?('عدة مواضع'):(sname(h.sura-1)+' '+h.from+'–'+h.to);
-    return '<div class="listrow"><span>'+dd+' — '+(MODE_NAME[h.mode]||h.mode)+'<br><span class="small">'+where+' ('+(h.riwaya==='warsh'?'ورش':'حفص')+')</span></span><span class="pill '+(h.pct>=90?'g':h.pct>=70?'y':'r')+'">'+h.pct+'٪</span></div>';
+    const where=h.sura===0?'':h.parts?'عدة مواضع':sname(h.sura-1)+' '+h.from+'–'+h.to;
+    return '<div class="listrow"><span>'+dd+' — '+(MODE_NAME[h.mode]||h.mode)+'<br><span class="small">'+(where?where+' ':'')+'('+(h.riwaya==='warsh'?'ورش':'حفص')+')</span></span><span class="pill '+(h.pct>=90?'g':h.pct>=70?'y':'r')+'">'+h.pct+'٪</span></div>';
   }).join(''):'<p class="small">لا توجد جلسات محفوظة بعد.</p>';
 }
 function arNum(n){return String(n)}
@@ -233,8 +234,9 @@ $('btnReview').onclick=()=>{
 
 /* ---------- tests ---------- */
 function applyModeUI(){
-  testHidden=(sessMode==='test'||sessMode==='final');
-  assistAllowed=(sessMode!=='final');
+  clearAyahReveal();
+  testHidden=['test','final','mut'].includes(sessMode);
+  assistAllowed=sessMode!=='final'&&sessMode!=='mut';
 }
 $('btnTestMode').onclick=()=>{
   sessMode='test';applyModeUI();parts=[];
@@ -249,11 +251,12 @@ $('btnFinalTest').onclick=()=>{
   setMsg('الاختبار النهائي: بلا كشف ولا استماع — النتيجة بالدرجات في النهاية.');
 };
 $('btnReveal').onclick=()=>{
-  // reveal current ayah temporarily
+  if(sessMode!=='test'||!(running||paused))return;
   const w=curWord();if(!w)return;
-  // temporarily disable hiding and re-render, then re-hide after 4s
-  const was=testHidden;testHidden=false;render();
-  setTimeout(()=>{testHidden=was;render()},4000);
+  clearAyahReveal();
+  revealedAyah={sura:w.sura,ay:w.ay};
+  render();
+  revealTimer=setTimeout(()=>{clearAyahReveal();render()},4000);
 };
 /* mutashabihat test */
 let mutQueue=[], mutIdx=0, mutScore=0, mutResults=[];
@@ -261,7 +264,7 @@ $('btnMutTest').onclick=()=>{
   const n=+$('mutCount').value||10;
   const shuffled=MUT.slice().sort(()=>Math.random()-0.5);
   mutQueue=shuffled.slice(0,n);mutIdx=0;mutScore=0;mutResults=[];
-  sessMode='mut';
+  sessMode='mut';applyModeUI();
   nextMut();
 };
 function nextMut(){
@@ -282,9 +285,9 @@ function nextMut(){
   // he recites the twin ayah (s2:a2) after seeing s1:a1
   parts=[{sura:q.s2-1,from:q.a2,to:q.a2}];
   document.querySelector('#tabs button[data-v="view-tasmee"]').click();
+  ended=false;sessMap=Object.create(null);
   load();
   // show the source ayah as a prompt
-  testHidden=false;assistAllowed=false;
   const src=suraData(q.s1-1).a[q.a1-1];
   $('heard').innerHTML='السؤال '+mutIdx+'/'+mutQueue.length+': هذه الآية من '+sname(q.s1-1)+' ('+q.a1+'):<br><b style="font-size:19px">'+src+'</b><br>اقرأ الآية المشابهة لها من '+sname(q.s2-1)+' ('+q.a2+') من حفظك:';
   setUI();setMsg('اقرأ الآية من '+sname(q.s2-1)+' ثم سننتقل للسؤال التالي تلقائيًا');
@@ -294,7 +297,7 @@ const _finish=finish;
 finish=function(){
   if(sessMode==='mut'){
     const errs=errCount.slice();
-    const ok=errs.length===0;
+    const ok=st.pos>=words.length&&errs.length===0;
     const q=mutQueue[mutIdx-1];
     mutResults.push({q:sname(q.s2-1)+' '+q.a2, ok});
     if(ok)mutScore++;
@@ -400,7 +403,7 @@ $('btnListen').onclick=()=>{
   }
 };
 $('stallListen').onclick=()=>{
-  if(!st||!words.length)return;
+  if(!assistAllowed||!st||!words.length)return;
   const i=Math.min(st.pos,words.length-1),w=words[i];if(!w)return;
   let j0=0;for(let k=i-1;k>=0&&words[k].ay===w.ay&&words[k].sura===w.sura;k--)j0++;
   busy=true;killRec();stopAudio();hideStall();
@@ -418,15 +421,16 @@ $('stallSkip').onclick=()=>{
   if(st.pos>=words.length){finish();return}
   render();renderStrip();lastAct=Date.now();lastProg=Date.now();stallRestarts=0;
   try{killRec()}catch(_){}startRec();
-  setMsg('تخطّينا الكلمة — تابع من «'+(words[st.pos]?words[st.pos].t:'')+'»');
+  setMsg(sessMode==='mut'?'تخطّينا الكلمة — تابع القراءة من حفظك':'تخطّينا الكلمة — تابع من «'+(words[st.pos]?words[st.pos].t:'')+'»');
 };
 $('stallRetry').onclick=()=>{
   hideStall();softResetSpeech();lastAct=Date.now();lastProg=Date.now();stallRestarts=0;
   try{killRec()}catch(_){}startRec();
   const w=words[Math.min(st.pos,words.length-1)];
-  setMsg('أعد من كلمة «'+(w?w.t:'')+'»');
+  setMsg(sessMode==='mut'?'تابع القراءة من حفظك':'أعد من كلمة «'+(w?w.t:'')+'»');
 };
 $('btnListenWord').onclick=()=>{
+  if(!assistAllowed)return;
   const ps=pendPlay||lastStall;
   /* no pending correction: act on the word he is standing on, exactly like a tap on it */
   if(!ps){if(running||paused)seekToWord(st.pos);return}

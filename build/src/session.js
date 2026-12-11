@@ -57,7 +57,14 @@ let followRaf=null, followTarget=null;
 let paused=false, restoreOffer=false, saveTimer=null, savedPos=-1;
 let autoPlay = true;
 let sessMode='tasmee';       // tasmee | test | final | mut | review
-let testHidden=false;        // text fully hidden (test/final)
+let testHidden=false;
+let revealedAyah=null, revealTimer=null;
+
+function clearAyahReveal(){
+  clearTimeout(revealTimer);
+  revealTimer=null;
+  revealedAyah=null;
+}
 let assistAllowed=true;      // listen buttons allowed (false in final test)
 let wordTimes=[];            // commit timestamps per word idx (tajweed prototype)
 let sessStart=0, firstTryOk=0;
@@ -150,6 +157,7 @@ function buildFlags(){
 
 function wordsKey(){return words.length?(words[0].sura+':'+words[0].ay+'→'+words[words.length-1].sura+':'+words[words.length-1].ay+'#'+words.length):'none'}
 function load(){
+  clearAyahReveal();
   if(!parts.length){
     parts=resolveParts();
   }
@@ -336,7 +344,8 @@ function wordClass(i,showE,follow){
   if(i===showE)c+=' bad';
   else if(mk===2&&!rev[i])c+=' bad';
   else if(rev[i]||seen[i]||mk===1)c+=' ok';
-  else if(testHidden||SET.hide){c+=' hid';
+  else if((testHidden||SET.hide)&&
+          !(sessMode==='test'&&revealedAyah&&w.sura===revealedAyah.sura&&w.ay===revealedAyah.ay)){c+=' hid';
     /* «فيه مربعات فاضية... كلها كلمات عديتها»: hiding is for words he has not reached. A word
        behind the pointer keeps its box but always shows its text, whatever path moved the pointer
        past it (a recorded mistake, a catch-up jump, the tentative commit). */
@@ -795,7 +804,7 @@ function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)re
    from it. It is also the way back after a mistake, so it works in every state: running, paused,
    finished, or before a session has started. */
 function seekToWord(i){
-  if(!words.length||!st)return;
+  if(sessMode==='mut'||!words.length||!st)return;
   i=Math.max(0,Math.min(words.length-1,i));
   const w=words[i];if(!w)return;
   ended=false;endPos=0;
@@ -952,7 +961,7 @@ function showStall(kind){
   const bar=$('stallbar'),shown=bar.style.display==='flex';
   if(shown&&stallKind===kind)return;
   const i=Math.min(st.pos,words.length-1),w=words[i];
-  const word=w?('«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'';
+  const word=w?(sessMode==='mut'?wHere(w):'«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'';
   $('stallWord').textContent=word;
   if(kind==='silent'){
     $('stallWhy').textContent='لا يصلني صوت الآن — توقّفنا عند';
@@ -963,7 +972,7 @@ function showStall(kind){
     $('stallHint').textContent='استمع لها، أو تخطَّها، أو تابع القراءة:';
     stallMsg='لم تُطابق بعد كلمة '+word+' — استمع لها أو تخطَّها، أو تابع القراءة';
   }
-  $('stallListen').style.display=(!assistAllowed&&sessMode==='final')?'none':'';
+  $('stallListen').style.display=!assistAllowed?'none':'';
   bar.style.display='flex';
   stallKind=kind;
   setMsg(stallMsg);
@@ -1157,15 +1166,15 @@ function listenThenResume(playFn){
   },25000);
   playFn(()=>{if(tok!==busyTok)return;clearTimeout(guard);if(wasRunning&&running){resetSpeech();resumeMic(700)}});
 }
-window.hearAyah=(suraIdx,ay)=>{ if(!assistAllowed&&sessMode==='final')return; listenThenResume(done=>playOneAyah(suraIdx,ay,done)); };
+window.hearAyah=(suraIdx,ay)=>{ if(!assistAllowed)return; listenThenResume(done=>playOneAyah(suraIdx,ay,done)); };
 
 /* listen-from-word */
 let pendPlay=null, lastStall=null;
 /* «من الكلمة» may stay, but it must never be the thing that refuses to work when he needs it:
    it is enabled for the whole session, and without a pending correction it does the same thing
    a tap on the word does — start the shaikh at the word he is on. */
-function updLW(){const b=$('btnListenWord');if(!b)return;const on=!!(running||paused)&&words.length>0;b.disabled=!on;b.style.opacity=on?'1':'.45';
-  b.classList.toggle('hidden', !(running||paused)); }
+function updLW(){const b=$('btnListenWord');if(!b)return;const on=assistAllowed&&(running||paused)&&words.length>0;b.disabled=!on;b.style.opacity=on?'1':'.45';
+  b.classList.toggle('hidden', !assistAllowed||!(running||paused)); }
 function setPend(v,clr){pendPlay=v;if(v)lastStall=v;if(clr)lastStall=null;updLW()}
 
 /* ---------- pause / resume / persisted position (from v15) ---------- */
@@ -1185,6 +1194,7 @@ function clearSaved(){try{localStorage.removeItem(SKEY)}catch(_){}}
 function queueSave(){if(saveTimer)return;saveTimer=setTimeout(()=>{saveTimer=null;saveState()},600)}
 function curWord(){return words[Math.min(Math.max(st?st.pos:0,0),words.length-1)]||null}
 function pauseMsg(){
+  if(sessMode==='mut')return 'متوقف مؤقتًا — اضغط «▶ متابعة» للاستمرار';
   const w=curWord();
   return 'متوقف مؤقتًا عند '+(w?'كلمة «'+w.t+'» في '+wHere(w):'آخر كلمة')+' — اضغط «▶ متابعة» للاستمرار من نفس المكان';
 }
@@ -1203,7 +1213,7 @@ function resumeSession(){
   stopAudio();syncWake();ensureScrollWatch();softResetSpeech();startRec();savedPos=st.pos;
   stallKick();
   const w=curWord();
-  setMsg((wasOffer?'كمّلنا من حيث وقفت — ':'')+'تابع من '+(w?'كلمة «'+w.t+'» في '+wHere(w):'آخر كلمة'));
+  setMsg(sessMode==='mut'?'تابع القراءة من حفظك':(wasOffer?'كمّلنا من حيث وقفت — ':'')+'تابع من '+(w?'كلمة «'+w.t+'» في '+wHere(w):'آخر كلمة'));
   setUI();render();saveState();
 }
 function tryRestore(raw){
@@ -1257,7 +1267,24 @@ function gradeSession(done){
   const pct=total?Math.round(100*score/total):0;
   return {total, wrong, score, pct, grade: gradeOf(pct)};
 }
+function countRecitedAyahs(){
+  const completed=new Set();
+  let examined=null, allRecited=false;
+  for(let i=0;i<words.length;i++){
+    const w=words[i];
+    const key=w.sura+':'+w.ay;
+    if(key!==examined){
+      examined=key;
+      allRecited=w.ay>0;
+    }
+    allRecited=allRecited&&!!(rev[i]||seen[i]);
+    const next=words[i+1];
+    if(allRecited&&(!next||next.sura!==w.sura||next.ay!==w.ay))completed.add(key);
+  }
+  return completed.size;
+}
 function finish(){
+  clearAyahReveal();
   const completedAll=st&&words.length>0&&st.pos>=words.length;
   const errs=errCount.slice();
   const doneN=st?Math.min(words.length,st.pos):0;
@@ -1280,7 +1307,7 @@ function finish(){
   // persist report
   if(words.length){
     HISTORY.push({ts:Date.now(), sura:p.sura+1, from:p.from, to:p.to, parts:parts.length>1?parts.map(x=>[x.sura+1,x.from,x.to]):null,
-      mode:sessMode, scope:scopeName(), page:selMode==='page'?curPage:undefined, words:g.total, correct:g.score, mistakes:errs.map(e=>({ay:e.ay,sura:e.sura+1,exp:e.exp,said:e.said})),
+      mode:sessMode, ayahsRecited:countRecitedAyahs(), scope:scopeName(), page:selMode==='page'?curPage:undefined, words:g.total, correct:g.score, mistakes:errs.map(e=>({ay:e.ay,sura:e.sura+1,exp:e.exp,said:e.said})),
       score:g.score, pct:g.pct, durSec, riwaya:SET.riwaya});
     saveHistory();
   }
@@ -1355,7 +1382,7 @@ function setUI(){
     bM.classList.remove('rec');t.textContent = sessMode==='final'?'ابدأ الاختبار النهائي':sessMode==='test'?'ابدأ الاختبار':sessMode==='review'?'ابدأ المراجعة':'ابدأ التسميع';
     bP.classList.add('hidden');bS.classList.add('hidden');m.classList.remove('pz');
   }
-  $('btnReveal').classList.toggle('hidden', !(testHidden&&(running||paused)));
+  $('btnReveal').classList.toggle('hidden', !(sessMode==='test'&&(running||paused)));
   $('btnListen').classList.toggle('hidden', !(assistAllowed&&(running||paused||true)));
   updLW();
 }

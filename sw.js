@@ -1,5 +1,5 @@
 /* tasmee service worker — shell cache + downloaded audio cache (offline mode). */
-const CACHE = 'tasmee-v17-67';
+const CACHE = 'tasmee-v17-68';
 const AUDIO = 'tas16-audio';
 const SHELL = [
   './',
@@ -14,7 +14,12 @@ self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
       .then((c) => Promise.all(SHELL.map((u) => fetch(new Request(u, { cache: 'reload' }))
-        .then((r) => (r && r.ok ? c.put(u, r) : null)).catch(() => null))))
+        .then((r) => {
+          if (!r.ok) throw new Error('Could not cache '+u);
+          return c.put(u, r);
+        }).catch((err) => {
+          if (u === './index.html') throw err;
+        }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -45,17 +50,24 @@ self.addEventListener('fetch', (e) => {
 
   if (url.origin !== self.location.origin) return; // never touch other cross-origin requests
 
-  if (req.mode === 'navigate') {
-    // network first: a new version is picked up as soon as it is online
-    e.respondWith(
-      fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }))
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('./index.html', copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match('./index.html').then((hit) => hit || caches.match('./')))
-    );
+  const appRoot = new URL('./', self.registration.scope);
+  const appIndex = new URL('index.html', appRoot);
+  if (req.mode === 'navigate' && [appRoot.pathname, appIndex.pathname].includes(url.pathname)) {
+    e.respondWith((async () => {
+      let response;
+      try {
+        response = await fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }));
+      } catch (_) {}
+      if (response?.ok) {
+        try {
+          const cache = await caches.open(CACHE);
+          await cache.put('./index.html', response.clone());
+        } catch (_) {}
+        return response;
+      }
+      const cached = await caches.match('./index.html', { cacheName: CACHE });
+      return cached || response || new Response('', { status: 504 });
+    })());
     return;
   }
 

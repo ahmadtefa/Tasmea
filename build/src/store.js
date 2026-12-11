@@ -66,6 +66,7 @@ function suraGrades(){
   // per sura: weighted accuracy across sessions
   const agg = {};
   for(const h of HISTORY){
+    if(h.sura===0||!h.words)continue;
     const k = h.riwaya+':'+h.sura;
     const a = agg[k] || {words:0, correct:0, n:0};
     a.words += h.words; a.correct += h.correct; a.n++;
