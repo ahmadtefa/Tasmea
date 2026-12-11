@@ -11,6 +11,10 @@ const OFFLINE_FILES=[
   './bench/model/fb.bin','./bench/model/win.bin','./bench/model/ctc_w.bin',
   './bench/model/ctc_b.bin','./bench/model/tokens.json'
 ];
+const OFFLINE_LOAD_MS=180000;      /* the 132 MB model is fetched and compiled once, at boot */
+const OFFLINE_JOB_MS=60000;        /* one segment on the engine */
+const OFFLINE_MAX_PENDING=2;       /* segments waiting for the engine: the oldest is dropped */
+const OFFLINE_HEARTBEAT_MS=25000;  /* no result and no queued work this long = a dead engine */
 let localEngine=null;
 let offlineReady=false;
 let offlineInstalling=false;
@@ -65,15 +69,15 @@ function loadLocalEngine(){
       }else request.resolve(data.text);
     };
     worker.onerror=()=>fail(new Error('Local recognition worker failed'));
-    const send=(payload,transfer)=>new Promise((resolve,reject)=>{
+    const send=(payload,transfer,timeoutMs)=>new Promise((resolve,reject)=>{
       if(failed){reject(new Error('Local recognition worker stopped'));return}
       const id=++sequence;
-      const timeout=setTimeout(()=>fail(new Error('Local recognition timed out')),60000);
+      const timeout=setTimeout(()=>fail(new Error('Local recognition timed out')),timeoutMs||OFFLINE_JOB_MS);
       requests.set(id,{resolve,reject,timeout});
       try{worker.postMessage({...payload,id},transfer)}catch(error){fail(error)}
     });
-    await send({model},[model]);
-    return {recognize:samples=>send({samples},[samples.buffer])};
+    await send({model},[model],OFFLINE_LOAD_MS);
+    return {recognize:samples=>send({samples},[samples.buffer],OFFLINE_JOB_MS)};
   })().catch(error=>{localEngine=null;throw error});
   return localEngine;
 }
@@ -97,14 +101,24 @@ class LocalSpeechRecognition {
     this.generation=0;
     this.results=[];
     this.pending=Promise.resolve();
-    this.queued=0;
+    this.queue=[];
+    this.pumping=false;
     this.sampleRate=0;
+    this.micDetail='';
+    this.lastAudioAt=0;
+    this.lastSegmentAt=0;
+    this.lastResultAt=0;
+    this.heartbeat=null;
+    this._preparing=false;
     this.clearSegment();
   }
 
+  get queued(){return this.queue.length}
+
   clearSegment(){
     this.chunks=[];
-    this.preRoll=null;
+    this.preRoll=[];
+    this.preRollSamples=0;
     this.voiceSamples=0;
     this.quietSamples=0;
     this.samples=0;
@@ -112,11 +126,19 @@ class LocalSpeechRecognition {
 
   async start(){
     const generation=++this.generation;
+    this.results=[];
+    this.queue.length=0;
+    this.lastAudioAt=this.lastSegmentAt=this.lastResultAt=Date.now();
     try{
       if(bundledOffline){
         this.sampleRate=16000;
+        /* the microphone must not open before the engine is ready: every segment captured
+           while the 132 MB model was still loading queued up and the session ended as «بطيء» */
+        this._preparing=true;
         this.engine=loadLocalEngine();
-        await Promise.all([this.engine,this.startNative(generation)]);
+        await this.engine;
+        if(generation!==this.generation)return;
+        await this.startNative(generation);
         return;
       }
       // Start permission and resume within the original press, before model initialization.
@@ -148,6 +170,7 @@ class LocalSpeechRecognition {
         this.source.connect(this.processor);
         this.processor.connect(this.context.destination);
         this.onstart?.();
+        this.startHeartbeat(generation);
       })]);
     }catch(error){
       const permission=error.name==='NotAllowedError'||error.name==='SecurityError';
@@ -160,11 +183,41 @@ class LocalSpeechRecognition {
     const token=++nativeMicToken;
     this.nativeToken=token;
     this.nativeBytes='';
+    this.micDetail='';
     nativeMic=this;
-    const code=await window.flutter_inappwebview.callHandler('localMicStart',token);
+    let code=null;
+    try{
+      code=await window.flutter_inappwebview.callHandler('localMicStart',token);
+    }catch(error){
+      /* the bridge itself threw: that is the microphone, never the model */
+      this.micDetail=String((error&&error.message)||error||'');
+      this.fail('audio-capture',generation);
+      return;
+    }
+    if(code&&typeof code==='object'){
+      this.micDetail=String(code.detail||'');
+      code=String(code.code||'audio-capture');
+    }
     if(generation!==this.generation)return;
+    this._preparing=false;
     if(code){this.fail(code,generation);return}
     this.onstart?.();
+    this.startHeartbeat(generation);
+  }
+
+  /* The local engine has no end-of-segment event, so a stream that stopped producing looks
+     exactly like a healthy quiet session. This hands the page the restart path it already
+     has, instead of sitting there claiming «يستمع الآن» forever. */
+  startHeartbeat(generation){
+    clearInterval(this.heartbeat);
+    this.heartbeat=setInterval(()=>{
+      if(generation!==this.generation){clearInterval(this.heartbeat);this.heartbeat=null;return}
+      if(this.pumping||this.queue.length){this.lastResultAt=Date.now();return}
+      const idle=Date.now()-Math.max(this.lastAudioAt||0,this.lastSegmentAt||0,this.lastResultAt||0);
+      if(idle<OFFLINE_HEARTBEAT_MS)return;
+      this.lastAudioAt=this.lastSegmentAt=this.lastResultAt=Date.now();
+      try{this.onend?.()}catch(_){}
+    },5000);
   }
 
   stopNative(){
@@ -176,6 +229,7 @@ class LocalSpeechRecognition {
   }
 
   acceptNative(encoded){
+    this.lastAudioAt=Date.now();
     this.nativeBytes+=atob(encoded);
     while(this.nativeBytes.length>=8192)this.captureNativeBytes(8192);
   }
@@ -193,22 +247,32 @@ class LocalSpeechRecognition {
   capture(input){
     const rate=this.sampleRate;
     if(!rate)return;
+    this.lastAudioAt=Date.now();
     let power=0;
     for(const sample of input)power+=sample*sample;
     const voice=Math.sqrt(power/input.length)>0.008;
     if(!voice&&!this.chunks.length){
-      this.preRoll=new Float32Array(input);
+      /* keep the half second before he speaks, not one 256 ms chunk: the single chunk
+         clipped the onset of the first word of every segment */
+      this.preRoll.push(new Float32Array(input));
+      this.preRollSamples+=input.length;
+      while(this.preRoll.length>1&&this.preRollSamples-this.preRoll[0].length>=rate*0.5){
+        this.preRollSamples-=this.preRoll.shift().length;
+      }
       return;
     }
-    if(!this.chunks.length&&this.preRoll){
-      this.chunks.push(this.preRoll);
-      this.samples+=this.preRoll.length;
+    if(!this.chunks.length&&this.preRoll.length){
+      for(const chunk of this.preRoll){this.chunks.push(chunk);this.samples+=chunk.length}
+      this.preRoll=[];
+      this.preRollSamples=0;
     }
     this.chunks.push(new Float32Array(input));
     this.samples+=input.length;
     if(voice){this.quietSamples=0;this.voiceSamples+=input.length}
     else this.quietSamples+=input.length;
-    if(this.quietSamples>=rate*0.72||this.samples>=rate*20)this.submit();
+    /* a segment has to come back while he is still near the words he just said: 0.40 s of
+       silence ends it, and six seconds is the ceiling, not twenty */
+    if(this.quietSamples>=rate*0.40||this.samples>=rate*6)this.submit();
   }
 
   submit(){
@@ -217,11 +281,6 @@ class LocalSpeechRecognition {
     const rate=this.sampleRate;
     this.clearSegment();
     if(voiceSamples<rate*0.18)return this.pending;
-    const generation=this.generation;
-    if(this.queued>=3){
-      this.fail('local-overload',generation);
-      return this.pending;
-    }
     // Preserve a little trailing context and keep long pauses out of the model input.
     const length=samples-Math.max(0,quietSamples-Math.floor(rate*0.16));
     const audio=new Float32Array(length);
@@ -232,19 +291,35 @@ class LocalSpeechRecognition {
       offset+=count;
       if(offset===length)break;
     }
-    this.queued++;
-    this.pending=this.pending.then(async ()=>{
-      if(generation!==this.generation)return;
-      const engine=await this.engine;
-      if(generation!==this.generation)return;
-      const text=await engine.recognize(downsample(audio,rate));
-      if(!text||generation!==this.generation)return;
-      const resultIndex=this.results.length;
-      const result=[{transcript:text}];
-      result.isFinal=true;
-      this.results.push(result);
-      this.onresult?.({resultIndex,results:this.results});
-    }).catch(()=>this.fail('local-model',generation)).finally(()=>this.queued--);
+    /* A slow engine must never end the session. Keep the newest segments and drop the oldest,
+       so the words he just said are the ones that get analysed. */
+    this.queue.push({audio,rate,generation:this.generation});
+    while(this.queue.length>OFFLINE_MAX_PENDING)this.queue.shift();
+    this.lastSegmentAt=Date.now();
+    this.pump();
+    return this.pending;
+  }
+
+  pump(){
+    if(this.pumping)return this.pending;
+    this.pumping=true;
+    const run=async ()=>{
+      while(this.queue.length){
+        const job=this.queue.shift();
+        if(job.generation!==this.generation)continue;
+        const engine=await this.engine;
+        if(job.generation!==this.generation)continue;
+        const text=await engine.recognize(downsample(job.audio,job.rate));
+        if(!text||job.generation!==this.generation)continue;
+        const resultIndex=this.results.length;
+        const result=[{transcript:text}];
+        result.isFinal=true;
+        this.results.push(result);
+        this.lastResultAt=Date.now();
+        this.onresult?.({resultIndex,results:this.results});
+      }
+    };
+    this.pending=run().catch(()=>this.fail('local-model',this.generation)).finally(()=>{this.pumping=false});
     return this.pending;
   }
 
@@ -261,11 +336,13 @@ class LocalSpeechRecognition {
     if(generation!==this.generation)return;
     const callback=this.onerror;
     this.abort();
-    callback?.({error});
+    callback?.({error,detail:this.micDetail||''});
   }
 
   abort(){
     this.generation++;
+    clearInterval(this.heartbeat);this.heartbeat=null;
+    this.queue.length=0;this._preparing=false;
     this.stopNative();
     this.sampleRate=0;
     if(this.processor){
@@ -302,6 +379,9 @@ function initOffline(){
   hasLocalSpeech().then(ready=>{
     offlineReady=ready;
     refreshOfflineControls();
+    /* load the bundled engine while he is still choosing the range, not when he presses
+       «ابدأ التسميع» with the microphone about to open */
+    if(ready&&bundledOffline)loadLocalEngine().catch(()=>{});
   }).catch(()=>refreshOfflineControls());
   $('offlineSelect').onchange=event=>{
     SET.localSpeech=event.target.checked;

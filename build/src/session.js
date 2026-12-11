@@ -152,7 +152,9 @@ function buildFlags(){
     bsm[i]=!!w.bsm;
     first[i]=(w.ay===0||w.ay===1)&&(i===0||words[i-1].sura!==w.sura);
   });
-  return {first,bsm,strict:SET.localSpeech};
+  /* the local engine stays forgiving until its accuracy is measured on a device: strict mode
+     removed every recovery path in step() and froze the pointer on one misheard word */
+  return {first,bsm,strict:false};
 }
 
 function wordsKey(){return words.length?(words[0].sura+':'+words[0].ay+'→'+words[words.length-1].sura+':'+words[words.length-1].ay+'#'+words.length):'none'}
@@ -638,9 +640,19 @@ function needsClearerSpeech(error){
   if(rec?.local){
     const attempt=rec.results.length;
     const previous=uncertainError;
-    if(previous&&previous.recSeq===recSeq&&previous.attempt!==attempt&&
-       previous.idx===error.idx&&previous.kind===error.kind&&previous.said===error.said)return false;
-    uncertainError={idx:error.idx,kind:error.kind,said:error.said,recSeq,attempt};
+    if(previous&&previous.recSeq===recSeq&&previous.idx===error.idx){
+      /* the same word failed the same way on a later segment: that is the confirmation */
+      if(previous.kind===error.kind&&previous.said===error.said&&previous.attempt!==attempt)return false;
+      /* a different reading of the same word gets one more chance, then the card comes anyway:
+         holding the pointer forever left him reciting into a word the app would not leave */
+      if((previous.tries||1)>=2)return false;
+      uncertainError={idx:error.idx,kind:error.kind,said:error.said,recSeq,attempt,tries:(previous.tries||1)+1};
+      st.cur=flat().length;
+      tent=st.pos;
+      setMsg('لم أتأكد مما سمعته عند '+wHere(words[error.idx])+' — أعد من نفس الموضع');
+      return true;
+    }
+    uncertainError={idx:error.idx,kind:error.kind,said:error.said,recSeq,attempt,tries:1};
     st.cur=flat().length;
     tent=st.pos;
     setMsg('لم أتأكد مما سمعته عند '+wHere(words[error.idx])+' — أعد من نفس الموضع');
@@ -1000,7 +1012,11 @@ function showStall(kind){
   const i=Math.min(st.pos,words.length-1),w=words[i];
   const word=w?(sessMode==='mut'?wHere(w):'«'+w.t+'» — '+(w.ay===0?'البسملة':'آية '+arD(w.ay))):'';
   $('stallWord').textContent=word;
-  if(kind==='silent'){
+  if(kind==='silent'&&rec?.local){
+    $('stallWhy').textContent='جارٍ تحليل ما قرأته على الجهاز — توقّفنا عند';
+    $('stallHint').textContent='توقّف لحظة قصيرة بين الآيات، أو تابع القراءة:';
+    stallMsg='جارٍ تحليل ما قرأته على الجهاز';
+}else if(kind==='silent'){
     $('stallWhy').textContent='لا يصلني صوت الآن — توقّفنا عند';
     $('stallHint').textContent='تأكد من الميكروفون، أو تابع القراءة:';
     stallMsg='لا يصلني صوت الآن — تأكد من الميكروفون أو تابع القراءة';
@@ -1023,6 +1039,8 @@ function stallKick(){
     const now=Date.now(), quiet=now-lastAct;
     if(quiet>SIL_MS){          /* nothing arriving at all */
       stallRestarts++;lastAct=now;lastProg=now;lastTent=st.pos;
+      /* the bundled engine is still loading: killing the recognizer only restarts the wait */
+      if(rec&&rec._preparing)return;
       /* a recognizer that is listening and simply has nothing to report must not be reopened:
          each reopen is an audible microphone-open in his ear for no reason */
       if(rec&&rec._started){showStall('silent');return}
@@ -1098,7 +1116,10 @@ function startRec(){
   if(recStallN>=3)recStallN=0;   /* a deliberate new attempt starts the count over */
   /* the shim in the Android shell can start and then never answer: after 8s with no result at all,
      say so instead of claiming «يسمعك الآن» forever */
-  setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';try{if(SET.diag)diagUpd()}catch(_){}
+  setTimeout(()=>{if(running&&!busy&&!gotResult&&rec===r){
+    /* the local engine is loading or analysing a segment: the microphone is fine */
+    if(r.local||r._preparing){micNote=r._preparing?'جارٍ تجهيز المحرك المحلي…':'لا نتيجة بعد ٨ ثوانٍ — المحرك المحلي يعمل على مقاطع';try{if(SET.diag)diagUpd()}catch(_){};return}
+    micNote='لا نتيجة منذ ٨ ثوانٍ — خدمة التعرف لم تُجب';try{if(SET.diag)diagUpd()}catch(_){}
     /* silence only blames the microphone when the recognizer never even reported listening */
     if(!r._started){if(recStallN<3)setMsg('لم يصل أي صوت من الميكروفون — تأكد من السماح للميكروفون');
       try{if(window.__tasmeeApp)showOpenChrome(true)}catch(_){}}}},8000);
@@ -1106,7 +1127,7 @@ function startRec(){
   /* the shell ends and reopens the recognizer by itself at every breath, and that new listen is
      real progress: without this the page counted a healthy quiet session as a dead microphone */
   r._started=false;
-  r.onstart=()=>{if(my!==recSeq||rec!==r)return;r._started=true;if(r.local)setMsg('اقرأ مقطعًا قصيرًا وتوقّف لحظة للتحليل');else updateMicStatus();lastResultAt=Date.now();lastAct=Date.now();recStallN=0;
+  r.onstart=()=>{if(my!==recSeq||rec!==r)return;r._started=true;if(r.local)setMsg('اقرأ عادي، وتوقّف لحظة قصيرة بين الآيات');else updateMicStatus();lastResultAt=Date.now();lastAct=Date.now();recStallN=0;
     micNote='يستمع — محاولة '+recStarts;try{if(SET.diag)diagUpd()}catch(_){}};
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();if(waiting){waiting=false;setUI()}
    try{
@@ -1144,17 +1165,20 @@ function startRec(){
   r.onerror=e=>{
    if(my!==recSeq||rec!==r||!running||busy)return;
    const code=e?.error;
-   micNote='خطأ: '+(code||'؟');try{if(SET.diag)diagUpd()}catch(_){}
+   micNote='خطأ: '+(code||'؟')+(e?.detail?' — '+e.detail:'');try{if(SET.diag)diagUpd()}catch(_){}
    if(code==='not-allowed'||code==='service-not-allowed'){
      pauseSession();
      setMsg('اسمح للميكروفون من إعدادات المتصفح، ثم اضغط «متابعة»');
      return;
    }
-   if(code==='local-model'||code==='local-overload'){
+   if(code==='local-overload'){
+     /* a slow engine must never end the session: the newest segments are kept and it carries on */
+     setMsg('التحليل بطيء على الجهاز — توقّف لحظة قصيرة بين الآيات');
+     return;
+   }
+   if(code==='local-model'){
      pauseSession();
-     setMsg(code==='local-overload'
-       ?'التحليل بطيء على الجهاز — اضغط «متابعة» واقرأ مقاطع أقصر مع وقفات'
-       :bundledOffline?'تعذر تشغيل النموذج المدمج — أعد فتح التطبيق'
+     setMsg(bundledOffline?'تعذر تشغيل النموذج المدمج — أعد فتح التطبيق'
        :'تعذر تشغيل النموذج المحلي — افحص ملف النموذج في الإعدادات');
      return;
    }
@@ -1438,7 +1462,7 @@ function updateMicStatus(){
   const status=$('micStatus');
   let statusText='';
   if(paused)statusText='متوقف مؤقتًا';
-  else if(running)statusText=busy?'الميكروفون متوقف مؤقتًا':(!rec?._started||waiting?'بانتظار الصوت':'يستمع الآن');
+  else if(running)statusText=busy?'الميكروفون متوقف مؤقتًا':(rec?._preparing?'جارٍ تجهيز المحرك…':(!rec?._started||waiting?'بانتظار الصوت':'يستمع الآن'));
   status.hidden=!statusText;
   if(status.textContent!==statusText)status.textContent=statusText;
 }
@@ -1551,7 +1575,7 @@ setInterval(()=>{
   if(!busy&&!paused){
     const quiet=lastResultAt?Date.now()-lastResultAt:0;
     if(!rec){lastAct=Date.now();try{startRec()}catch(_){}}
-    else if(quiet>12000&&!rec._started){
+    else if(quiet>12000&&!rec._started&&!rec._preparing){
       recStallN++;
       micNote='لا نتيجة منذ '+Math.round(quiet/1000)+' ث — إعادة تشغيل الميكروفون';
       micRebuildNote='×'+recStallN+' — آخرها بعد '+Math.round(quiet/1000)+' ث بلا نتيجة';
