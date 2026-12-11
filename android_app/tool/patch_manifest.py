@@ -1,6 +1,7 @@
 """Patch the generated AndroidManifest.xml: mic permission, speech service
 visibility (Android 11+), app label."""
 import re
+from pathlib import Path
 
 p = "android/app/src/main/AndroidManifest.xml"
 s = open(p, encoding="utf-8").read()
@@ -25,5 +26,19 @@ if "android.speech.RecognitionService" not in s:
         s = s.replace("</manifest>", "    <queries>\n        " + q + "</queries>\n</manifest>")
 
 s = re.sub(r'android:label="[^"]*"', 'android:label="تسميع"', s, count=1)
-open(p, "w", encoding="utf-8").write(s)
-print(s)
+# Only the bundled loopback site uses HTTP. Remote requests still require HTTPS.
+if 'android:networkSecurityConfig=' not in s:
+    s = s.replace('<application', '<application android:networkSecurityConfig="@xml/tasmea_network_security"', 1)
+Path(p).write_text(s, encoding="utf-8")
+config = Path(p).parent / "res/xml/tasmea_network_security.xml"
+config.parent.mkdir(parents=True, exist_ok=True)
+config.write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<network-security-config>\n'
+    '    <base-config cleartextTrafficPermitted="false" />\n'
+    '    <domain-config cleartextTrafficPermitted="true">\n'
+    '        <domain>localhost</domain>\n'
+    '    </domain-config>\n'
+    '</network-security-config>\n',
+    encoding="utf-8",
+)

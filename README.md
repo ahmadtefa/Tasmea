@@ -50,6 +50,19 @@
 
 النموذج الأصلي من [mohammed/fastconformer-quran-ar](https://huggingface.co/mohammed/fastconformer-quran-ar) بموجب [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). نسخة التشغيل محوّلة إلى ONNX وأوزانها كمية int8.
 
+## بناء تطبيق Android وiOS بالتسميع المحلي
+
+نسخة Flutter في `android_app/` تشمل صفحة التطبيق والمحرك ونموذج التعرّف، وتبدأ بالتسميع المحلي تلقائيًا بعد التثبيت والسماح بالميكروفون. حجم ملف النموذج قبل ضغط الحزمة 132 ميجابايت. إصدارات iOS تعتمد على iOS 16.4 أو أحدث لتشغيل WebAssembly SIMD.
+
+وظيفة **Build Tasmea for Android, iOS and Windows** في GitHub Actions تبني حزمًا للتحقق. خيار التوقيع والنشر إلى GitHub Releases يدوي. حزمة iPhone غير موقّعة وتتطلب توقيع Apple قبل التثبيت على جهاز أو رفعها إلى TestFlight. ملفات التقدّم في تطبيق Flutter لها مساحة تخزين محلية خاصة بالتطبيق.
+
+للبناء يدويًا من مجلد `android_app/`:
+
+1. شغّل `python3 tool/prepare_offline.py` لتحضير الأصل والنموذج بعد التحقق من الحجم والبصمة.
+2. أنشئ ملفات المنصة باستخدام `flutter create --project-name tasmee_app --org com.khaled.tasmee --platforms=android,ios --no-pub .`.
+3. شغّل `python3 tool/patch_manifest.py` لأندرويد أو `python3 tool/patch_ios.py` لنظام iOS ثم `flutter pub get`.
+4. لأندرويد شغّل `flutter build appbundle --release`. لبناء iOS على macOS شغّل `flutter build ios --release --no-codesign`.
+
 ## التحديث
 
 1. استبدل `index.html` بالنسخة الجديدة.

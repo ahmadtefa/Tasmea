@@ -1,7 +1,7 @@
 name: tasmee_app
-description: تسميع - مراجعة الحفظ (غلاف أندرويد لبرنامج الويب)
+description: تسميع - مراجعة الحفظ (تطبيق Android وiOS)
 publish_to: none
-version: 1.2.3+13
+version: 1.2.4+14
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -10,21 +10,30 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_inappwebview: ^6.1.5
-  speech_to_text: ^7.0.0
+  speech_to_text: ^7.5.0
+  record: ^6.1.2
   wakelock_plus: ^1.2.8
 
 dev_dependencies:
+  flutter_test:
+    sdk: flutter
   flutter_launcher_icons: ^0.14.1
   flutter_native_splash: ^2.4.1
 
 flutter:
   uses-material-design: true
   assets:
-    - assets/index.html
+    - assets/site/
+    - assets/site/model/
+    - assets/site/icons/
+    - assets/site/offline/
+    - assets/site/offline/ort/
+    - assets/site/bench/model/
 
 flutter_launcher_icons:
   android: true
-  ios: false
+  ios: true
+  remove_alpha_ios: true
   image_path: "assets/icon.png"
   adaptive_icon_background: "#0a3026"
   adaptive_icon_foreground: "assets/icon_fg.png"

@@ -1154,6 +1154,7 @@ function startRec(){
      pauseSession();
      setMsg(code==='local-overload'
        ?'التحليل بطيء على الجهاز — اضغط «متابعة» واقرأ مقاطع أقصر مع وقفات'
+       :bundledOffline?'تعذر تشغيل النموذج المدمج — أعد فتح التطبيق'
        :'تعذر تشغيل النموذج المحلي — افحص ملف النموذج في الإعدادات');
      return;
    }
@@ -1468,7 +1469,9 @@ function setUI(){
 function canStartRecognition(){
   if(SET.localSpeech){
     if(offlineReady)return true;
-    setMsg('نموذج التسميع المحلي غير جاهز — افتح الإعدادات وجهّز النموذج');
+    setMsg(bundledOffline
+      ?'نموذج التسميع المدمج غير جاهز — أعد فتح التطبيق'
+      :'نموذج التسميع المحلي غير جاهز — افتح الإعدادات وجهّز النموذج');
     return false;
   }
   if(SR)return true;
@@ -1522,6 +1525,10 @@ function releaseWake(){if(wakeSent){const s=wakeSent;wakeSent=null;try{s.release
 function syncWake(){if(needWake())acquireWake();else releaseWake()}
 
 /* interruptions pause at the current word (from v15) */
+window.__tasmeePauseMobile=()=>{
+  if(running)pauseSession();
+  else if(paused)saveState();
+};
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='hidden'){
    if(running)pauseSession();else if(paused)saveState();

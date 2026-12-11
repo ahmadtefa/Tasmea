@@ -14,15 +14,19 @@ const OFFLINE_FILES=[
 let localEngine=null;
 let offlineReady=false;
 let offlineInstalling=false;
+const bundledOffline=window.__tasmeeBundledModel===true;
+let nativeMicToken=0, nativeMic=null;
 
 function supportsLocalSpeech(){
-  return location.protocol!=='file:'&&!!(window.isSecureContext&&window.caches&&
-    navigator.mediaDevices?.getUserMedia&&navigator.serviceWorker&&window.Worker&&window.WebAssembly&&
-    (window.AudioContext||window.webkitAudioContext));
+  if(!window.isSecureContext||!window.Worker||!window.WebAssembly)return false;
+  if(bundledOffline)return true;
+  return location.protocol!=='file:'&&!!(window.caches&&navigator.serviceWorker&&
+    navigator.mediaDevices?.getUserMedia&&(window.AudioContext||window.webkitAudioContext));
 }
 
 async function hasLocalSpeech(){
   if(!supportsLocalSpeech())return false;
+  if(bundledOffline)return (await fetch(OFFLINE_MODEL,{method:'HEAD'})).ok;
   const find=path=>caches.match(path,{cacheName:OFFLINE_CACHE});
   return (await Promise.all([OFFLINE_MODEL,...OFFLINE_FILES].map(find))).every(Boolean);
 }
@@ -30,8 +34,9 @@ async function hasLocalSpeech(){
 function loadLocalEngine(){
   if(localEngine)return localEngine;
   localEngine=(async ()=>{
-    const response=await caches.match(OFFLINE_MODEL,{cacheName:OFFLINE_CACHE});
-    if(!response)throw new Error('Missing local model');
+    const response=bundledOffline?await fetch(OFFLINE_MODEL):
+      await caches.match(OFFLINE_MODEL,{cacheName:OFFLINE_CACHE});
+    if(!response?.ok)throw new Error('Missing local model');
     const model=await response.arrayBuffer();
     if(model.byteLength!==OFFLINE_SIZE)throw new Error('Incomplete local model');
     const worker=new Worker('./offline/recognizer-worker.js');
@@ -93,6 +98,7 @@ class LocalSpeechRecognition {
     this.results=[];
     this.pending=Promise.resolve();
     this.queued=0;
+    this.sampleRate=0;
     this.clearSegment();
   }
 
@@ -107,6 +113,12 @@ class LocalSpeechRecognition {
   async start(){
     const generation=++this.generation;
     try{
+      if(bundledOffline){
+        this.sampleRate=16000;
+        this.engine=loadLocalEngine();
+        await Promise.all([this.engine,this.startNative(generation)]);
+        return;
+      }
       // Start permission and resume within the original press, before model initialization.
       const Context=window.AudioContext||window.webkitAudioContext;
       try{this.context=new Context({sampleRate:16000})}
@@ -129,6 +141,7 @@ class LocalSpeechRecognition {
       await Promise.all([this.engine,Promise.all([streamPromise,resumed]).then(([stream])=>{
         if(generation!==this.generation||!stream)return;
         // Capture from the first frame, even while the model is being initialized.
+        this.sampleRate=this.context.sampleRate;
         this.source=this.context.createMediaStreamSource(stream);
         this.processor=this.context.createScriptProcessor(4096,1,1);
         this.processor.onaudioprocess=event=>this.capture(event.inputBuffer.getChannelData(0));
@@ -143,9 +156,43 @@ class LocalSpeechRecognition {
     }
   }
 
+  async startNative(generation){
+    const token=++nativeMicToken;
+    this.nativeToken=token;
+    this.nativeBytes='';
+    nativeMic=this;
+    const code=await window.flutter_inappwebview.callHandler('localMicStart',token);
+    if(generation!==this.generation)return;
+    if(code){this.fail(code,generation);return}
+    this.onstart?.();
+  }
+
+  stopNative(){
+    if(this.nativeToken==null)return;
+    if(nativeMic===this)nativeMic=null;
+    const token=this.nativeToken;
+    this.nativeToken=null;
+    window.flutter_inappwebview.callHandler('localMicStop',token).catch(()=>{});
+  }
+
+  acceptNative(encoded){
+    this.nativeBytes+=atob(encoded);
+    while(this.nativeBytes.length>=8192)this.captureNativeBytes(8192);
+  }
+
+  captureNativeBytes(length){
+    const samples=new Float32Array(length/2);
+    for(let i=0;i<samples.length;i++){
+      const value=this.nativeBytes.charCodeAt(i*2)|(this.nativeBytes.charCodeAt(i*2+1)<<8);
+      samples[i]=(value>32767?value-65536:value)/32768;
+    }
+    this.nativeBytes=this.nativeBytes.slice(length);
+    this.capture(samples);
+  }
+
   capture(input){
-    if(!this.context)return;
-    const rate=this.context.sampleRate;
+    const rate=this.sampleRate;
+    if(!rate)return;
     let power=0;
     for(const sample of input)power+=sample*sample;
     const voice=Math.sqrt(power/input.length)>0.008;
@@ -165,9 +212,9 @@ class LocalSpeechRecognition {
   }
 
   submit(){
-    if(!this.context||!this.chunks.length)return this.pending;
+    if(!this.sampleRate||!this.chunks.length)return this.pending;
     const {chunks,voiceSamples,samples,quietSamples}=this;
-    const rate=this.context.sampleRate;
+    const rate=this.sampleRate;
     this.clearSegment();
     if(voiceSamples<rate*0.18)return this.pending;
     const generation=this.generation;
@@ -202,6 +249,10 @@ class LocalSpeechRecognition {
   }
 
   finish(){
+    if(this.nativeToken!=null&&this.nativeBytes.length>=2){
+      this.captureNativeBytes(this.nativeBytes.length&~1);
+    }
+    this.stopNative();
     if(this.processor)this.processor.onaudioprocess=null;
     return this.submit();
   }
@@ -215,6 +266,8 @@ class LocalSpeechRecognition {
 
   abort(){
     this.generation++;
+    this.stopNative();
+    this.sampleRate=0;
     if(this.processor){
       this.processor.onaudioprocess=null;
       this.processor.disconnect();
@@ -227,12 +280,21 @@ class LocalSpeechRecognition {
   }
 }
 
+window.__tasmeePcm=(token,pcm)=>{
+  if(nativeMic?.nativeToken===token)nativeMic.acceptNative(pcm);
+};
+window.__tasmeePcmError=token=>{
+  if(nativeMic?.nativeToken===token)nativeMic.fail('audio-capture',nativeMic.generation);
+};
+
 function refreshOfflineControls(){
   const enabled=supportsLocalSpeech();
   $('offlineInstall').disabled=offlineInstalling||!enabled;
   $('offlineSelect').disabled=offlineInstalling||(!offlineReady&&!SET.localSpeech)||running||paused;
   $('offlineSelect').checked=!!SET.localSpeech;
-  $('offlineStatus').textContent=!enabled?'التسميع بدون إنترنت غير متاح في هذا المتصفح.':
+  $('offlineWebSetup').hidden=bundledOffline;
+  $('offlineStatus').textContent=bundledOffline&&offlineReady?'النموذج مدمج في التطبيق وجاهز بدون إنترنت.':!enabled?'التسميع بدون إنترنت غير متاح في هذا المتصفح.':
+    bundledOffline?'جارٍ التحقق من النموذج المدمج…':
     offlineReady?'النموذج محفوظ على هذا الجهاز.':'نزّل ملف النموذج مرة، وبعدها اختاره هنا لحفظه على الجهاز.';
 }
 

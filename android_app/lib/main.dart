@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,8 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'local_microphone.dart';
+import 'local_site.dart';
 import 'shim.dart';
 
 const String kPagesUrl = 'https://khaledabdelsame84-create.github.io/Tasmea/';
@@ -42,33 +45,58 @@ class TasmeePage extends StatefulWidget {
   State<TasmeePage> createState() => _TasmeePageState();
 }
 
-class _TasmeePageState extends State<TasmeePage> {
+class _TasmeePageState extends State<TasmeePage> with WidgetsBindingObserver {
   InAppWebViewController? _web;
   final SpeechToText _stt = SpeechToText();
   bool _sttReady = false;
   bool _wanted = false; // JS asked us to listen
-  bool _listening = false;
+
   String _lang = 'ar-SA';
   String? _localeId;
   List<String> _arabicLocales = [];
-  bool _loadedFallback = false;
+  final _site = LocalSite();
+  late final Future<void> _siteReady;
+  late final LocalMicrophone _localMic;
+  bool _foreground = true;
   Timer? _restartTimer;
   int _failStreak = 0;
   int _emptyStreak = 0;
-  bool _started = false;
-  static const String kShellVer = '1.2.3 (13)';
+
+  static const String kShellVer = '1.2.4 (14)';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _siteReady = _site.start();
+    _localMic = LocalMicrophone(_js);
     WakelockPlus.enable();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _web = null;
     WakelockPlus.disable();
     _restartTimer?.cancel();
+    unawaited(_onStop());
+    unawaited(_localMic.dispose());
+    unawaited(_siteReady.then((_) => _site.close(), onError: (Object _) {}));
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+    } else if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _foreground = false;
+      unawaited(_localMic.pause());
+      unawaited(_onStop());
+      unawaited(_js('window.__tasmeePauseMobile?.()'));
+    }
   }
 
   Future<void> _js(String code) async {
@@ -119,22 +147,23 @@ class _TasmeePageState extends State<TasmeePage> {
     } catch (_) {
       _localeId = _lang.replaceAll('-', '_');
     }
-    _js('window.__tasmeeSR&&__tasmeeSR.locale(${jsonEncode({
-          'chosen': _localeId,
-          'count': _arabicLocales.length,
-          'arabic': _arabicLocales.take(8).toList(),
-        })})');
+    _js(
+      'window.__tasmeeSR&&__tasmeeSR.locale(${jsonEncode({
+            'chosen': _localeId,
+            'count': _arabicLocales.length,
+            'arabic': _arabicLocales.take(8).toList()
+          })})',
+    );
   }
 
   Future<void> _listenOnce() async {
-    if (!_wanted) return;
+    if (!_wanted || !_foreground) return;
     if (_stt.isListening) return;
     try {
       await _stt.listen(
         onResult: _onResult,
         onSoundLevelChange: _onLevel,
-        localeId: _localeId,
-        listenFor: const Duration(minutes: 5),
+
         /* pauseFor is NOT an endpointer setting: the plugin runs a Dart timer of
            min(listenFor, pauseFor) from the moment listen() starts and calls stop() when
            no result has arrived for that long (speech_to_text.dart: 529-534, 542-557).
@@ -142,14 +171,15 @@ class _TasmeePageState extends State<TasmeePage> {
            returned a single partial — the mic looked like it was listening forever.
            Google's own endpointer still ends the session at a breath; this only has to be
            longer than the time the recognizer needs to answer. */
-        pauseFor: const Duration(milliseconds: 8000),
         listenOptions: SpeechListenOptions(
+          localeId: _localeId,
+          listenFor: const Duration(minutes: 5),
+          pauseFor: const Duration(seconds: 8),
           partialResults: true,
           cancelOnError: false,
           listenMode: ListenMode.dictation,
         ),
       );
-      _listening = true;
     } catch (_) {
       _scheduleRestart(500);
     }
@@ -179,7 +209,8 @@ class _TasmeePageState extends State<TasmeePage> {
     if (!_wanted) return;
     final json = _altsJson(r);
     if (json == '[]') return;
-    _failStreak = 0; _emptyStreak = 0;
+    _failStreak = 0;
+    _emptyStreak = 0;
     if (r.finalResult) {
       _js('window.__tasmeeSR&&__tasmeeSR.final($json)');
     } else {
@@ -195,12 +226,11 @@ class _TasmeePageState extends State<TasmeePage> {
     // every status goes to the page, unmapped: the diagnostics panel shows it verbatim
     _js('window.__tasmeeSR&&__tasmeeSR.status(${jsonEncode(status)})');
     if (status == 'listening') {
-      _listening = true; _started = true; _emptyStreak = 0;
+      _emptyStreak = 0;
       _js('window.__tasmeeSR&&__tasmeeSR.started()');
       return;
     }
     if (status == 'done' || status == 'notListening') {
-      _listening = false;
       if (!_wanted) return;
       _js('window.__tasmeeSR&&__tasmeeSR.segEnd()');
       _emptyStreak++;
@@ -220,7 +250,6 @@ class _TasmeePageState extends State<TasmeePage> {
   }
 
   void _onError(SpeechRecognitionError e) {
-    _listening = false;
     final id = e.errorMsg;
     // the raw native code reaches the page before anything is interpreted
     _js('window.__tasmeeSR&&__tasmeeSR.nativeError(${jsonEncode(id)})');
@@ -256,9 +285,12 @@ class _TasmeePageState extends State<TasmeePage> {
   }
 
   Future<void> _onStart(Map args) async {
+    if (!_foreground) return;
     _lang = (args['lang'] ?? 'ar-SA').toString();
     _wanted = true;
-    _failStreak = 0; _emptyStreak = 0; _started = false;
+    _failStreak = 0;
+    _emptyStreak = 0;
+
     final ok = await _ensureStt();
     if (!ok) {
       _wanted = false;
@@ -282,13 +314,6 @@ class _TasmeePageState extends State<TasmeePage> {
     try {
       await _stt.cancel();
     } catch (_) {}
-    _listening = false;
-  }
-
-  Future<void> _loadFallback() async {
-    if (_loadedFallback) return;
-    _loadedFallback = true;
-    await _web?.loadFile(assetFilePath: 'assets/index.html');
   }
 
   @override
@@ -300,85 +325,110 @@ class _TasmeePageState extends State<TasmeePage> {
         final w = _web;
         if (w != null && await w.canGoBack()) {
           await w.goBack();
-        } else {
+        } else if (Platform.isAndroid) {
           SystemNavigator.pop();
         }
       },
       child: Scaffold(
         body: SafeArea(
-          child: InAppWebView(
-            initialUrlRequest: URLRequest(url: WebUri(kPagesUrl)),
-            initialSettings: InAppWebViewSettings(
-              javaScriptEnabled: true,
-              domStorageEnabled: true,
-              databaseEnabled: true,
-              mediaPlaybackRequiresUserGesture: false,
-              allowsInlineMediaPlayback: true,
-              mixedContentMode:
-                  MixedContentMode.MIXED_CONTENT_COMPATIBILITY_MODE,
-              supportZoom: false,
-              transparentBackground: false,
-              useHybridComposition: true,
-              allowFileAccessFromFileURLs: true,
-              allowUniversalAccessFromFileURLs: true,
-            ),
-            initialUserScripts: UnmodifiableListView([
-              UserScript(
-                source: speechShimJs,
-                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-              ),
-            ]),
-            onWebViewCreated: (c) {
-              _web = c;
-              c.addJavaScriptHandler(
-                handlerName: 'srStart',
-                callback: (args) {
-                  final m = (args.isNotEmpty && args[0] is Map)
-                      ? args[0] as Map
-                      : {};
-                  _onStart(m);
-                  return null;
-                },
-              );
-              c.addJavaScriptHandler(
-                handlerName: 'srStop',
-                callback: (args) {
-                  _onStop();
-                  return null;
-                },
-              );
-              c.addJavaScriptHandler(
-                handlerName: 'openChrome',
-                callback: (args) {
-                  final m = (args.isNotEmpty && args[0] is Map)
-                      ? args[0] as Map
-                      : {};
-                  final u = (m['url'] ?? kPagesUrl).toString();
-                  _openInChrome(u);
-                  return null;
-                },
-              );
-              c.addJavaScriptHandler(
-                handlerName: 'shellVer',
-                callback: (args) => kShellVer,
-              );
-            },
-            onPermissionRequest: (c, req) async => PermissionResponse(
-              resources: req.resources,
-              action: PermissionResponseAction.GRANT,
-            ),
-            onReceivedError: (c, req, err) {
-              if (req.isForMainFrame ?? false) _loadFallback();
-            },
-            onReceivedHttpError: (c, req, resp) {
-              if ((req.isForMainFrame ?? false) &&
-                  (resp.statusCode ?? 200) >= 400) {
-                _loadFallback();
+          child: FutureBuilder<void>(
+            future: _siteReady,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Center(
+                  child: Text('تعذر فتح ملفات التطبيق المحلية'),
+                );
               }
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return _buildLocalWebView();
             },
           ),
         ),
       ),
     );
   }
+
+  Widget _buildLocalWebView() => InAppWebView(
+        initialUrlRequest: URLRequest(url: WebUri(_site.uri.toString())),
+        initialSettings: InAppWebViewSettings(
+          javaScriptEnabled: true,
+          domStorageEnabled: true,
+          databaseEnabled: true,
+          mediaPlaybackRequiresUserGesture: false,
+          allowsInlineMediaPlayback: true,
+          supportZoom: false,
+          transparentBackground: false,
+          useHybridComposition: true,
+          useShouldOverrideUrlLoading: true,
+        ),
+        initialUserScripts: UnmodifiableListView([
+          UserScript(
+            source: 'window.__tasmeeBundledModel=true;' + speechShimJs,
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          ),
+        ]),
+        onWebViewCreated: (c) {
+          _web = c;
+          c.addJavaScriptHandler(
+            handlerName: 'localMicStart',
+            callback: (args) async {
+              if (!_foreground || args.length != 1 || args.first is! int)
+                return 'audio-capture';
+              await _onStop();
+              return _localMic.start(args.first as int);
+            },
+          );
+          c.addJavaScriptHandler(
+            handlerName: 'localMicStop',
+            callback: (args) async {
+              if (args.length == 1 && args.first is int) {
+                await _localMic.stop(args.first as int);
+              }
+            },
+          );
+          c.addJavaScriptHandler(
+            handlerName: 'srStart',
+            callback: (args) {
+              final m =
+                  (args.isNotEmpty && args[0] is Map) ? args[0] as Map : {};
+              _onStart(m);
+              return null;
+            },
+          );
+          c.addJavaScriptHandler(
+            handlerName: 'srStop',
+            callback: (args) {
+              _onStop();
+              return null;
+            },
+          );
+          c.addJavaScriptHandler(
+            handlerName: 'openChrome',
+            callback: (args) {
+              final m =
+                  (args.isNotEmpty && args[0] is Map) ? args[0] as Map : {};
+              final url = Uri.tryParse((m['url'] ?? '').toString());
+              _openInChrome(
+                  url?.scheme == 'https' ? url.toString() : kPagesUrl);
+              return null;
+            },
+          );
+          c.addJavaScriptHandler(
+            handlerName: 'shellVer',
+            callback: (args) => kShellVer,
+          );
+        },
+        shouldOverrideUrlLoading: (controller, action) async {
+          final url = action.request.url;
+          if (url?.scheme == 'http' && url?.origin == _site.uri.origin) {
+            return NavigationActionPolicy.ALLOW;
+          }
+          if (action.isForMainFrame && url?.scheme == 'https') {
+            unawaited(_openInChrome(url.toString()));
+          }
+          return NavigationActionPolicy.CANCEL;
+        },
+      );
 }
