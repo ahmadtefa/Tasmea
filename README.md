@@ -44,3 +44,14 @@
 1. استبدل `index.html` بالنسخة الجديدة.
 2. غيّر رقم `CACHE` في `sw.js` (مثلاً `tasmee-v15-1` ← `tasmee-v15-2`) لو عايز تضمن إن الكاش القديم يتمسح.
 3. ارفع التعديلات على فرع `main`. GitHub Pages هينشر التحديث في خلال دقيقة تقريبًا.
+
+## نموذج تجريبي للمقارنة (benchmark)
+
+مجلد `bench/` مخصص لتجربة محرك تعرف صوتي آخر ومقارنته بالمحرك الحالي، ولا يستخدمه البرنامج (`index.html`).
+
+- المصدر: `mohammed/fastconformer-quran-ar` على Hugging Face — نسخة NVIDIA FastConformer Hybrid Large مضبوطة على التلاوة.
+- الرخصة: **CC-BY-4.0**، والنسخة الكمية (int8) من إعدادنا من الملف `phase3_full_wer0.0014.nemo`.
+- الحجم: 132.3 ميجابايت، مقسمة إلى ثلاثة أجزاء في `bench/model/` مع `manifest.json` يحتوي الحجم والبصمة (sha256).
+- الترخيص يوجب ذكر المصدر، ولذلك يظهر في صفحة التجربة وفي ملاحظات الإصدار.
+
+المصدر الأصلي: https://huggingface.co/mohammed/fastconformer-quran-ar
