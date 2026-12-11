@@ -215,6 +215,9 @@ function setMsg(t){ $('msg').textContent=t; updateMicStatus(); }
 
 /* ---------- diagnostics (opt-in from settings) ---------- */
 let diagRaw='',diagN=0,diagErr='',diagMiss='',diagStale=0,diagDup=0,diagDrop=0,diagCat=0;
+/* how many words the engine itself has handed us in this session, against the words of the range:
+   the one number that shows the engine's accuracy on his phone without guessing */
+let engN=0;
 /* «listening but nothing has arrived yet» is its own state, so a slow start never looks like a hang */
 let waiting=false;
 function setWaiting(v){v=!!v;if(waiting===v)return;waiting=v;if(running)setUI()}
@@ -227,7 +230,7 @@ function dgReset(){dgTimes=[];dgStartAt=performance.now();dgLastAt=0;dgGapSum=0;
   dgPaintSum=0;dgPaintN=0;dgBatchN=0;dgBatchMax=0;dgLastTok=0;dgPartN=0;
   /* every line of the panel describes this session: what an earlier session heard must never sit
      there as «آخر ما سمع» while the live session has heard nothing */
-  diagRaw='';diagN=0;diagErr='';diagMiss='';diagStale=0;diagDup=0;diagDrop=0;diagCat=0;comN=-1;comAt=0}
+  diagRaw='';diagN=0;diagErr='';diagMiss='';diagStale=0;diagDup=0;diagDrop=0;diagCat=0;engN=0;comN=-1;comAt=0}
 function dgPartN_in10(){const now=performance.now();let n=0;for(let i=dgTimes.length-1;i>=0;i--){if(now-dgTimes[i]>10000)break;n++}return n}
 function diagShow(){const el=$('diag');if(!el)return;el.style.display=SET.diag?'block':'none';diagUpd()}
 function diagUpd(){
@@ -241,6 +244,7 @@ function diagUpd(){
  $('dgTot').textContent=String(words.length);
  const dcom=committedN(), dsaid=creditedN();
  const drv=$('dgRev');if(drv)drv.textContent=String(dcom)+' / '+String(words.length);
+ const den=$('dgEng');if(den)den.textContent=String(engN)+' / '+String(words.length)+(words.length?(' — '+Math.round(100*engN/words.length)+'٪'):'');
  const ddf=$('dgDrift');if(ddf)ddf.textContent=(dsaid-dcom>=5)?('فرق '+String(dsaid-dcom)):'';
  $('dgErr').textContent=diagErr||'لا يوجد';
  const dmi=$('dgMic');if(dmi)dmi.textContent=micNote||'—';
@@ -911,6 +915,7 @@ function onWords(){
   if(busy)return;clearTimeout(errTimer);errTimer=null;
   if(lastErrIdx>=0&&(rev[lastErrIdx]||st.pos>lastErrIdx))lastErrIdx=-1;
   const all=flat();
+  if(all.length>engN)engN=all.length;
   /* A late chunk that belongs to words already passed (the previous ayah) must never be applied
      to the current position. The old form of this compared the newest token with EVERY word
      already passed, and the comparison ignores diacritics and the article, so every repeated

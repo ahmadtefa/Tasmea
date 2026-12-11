@@ -15,7 +15,7 @@ var words=[],rev=[],errCount=[],SET={localSpeech:true};
 function gradeOf(pct){return pct>=95?'ممتاز':pct>=85?'جيد جدًا':pct>=70?'جيد':pct>=50?'مقبول':'يحتاج مراجعة'}
 eval(grab('correctN')+'\n'+grab('gradeSession')+'\n'+grab('buildFlags')+
      '\n;globalThis.S={correctN,gradeSession,buildFlags};');
-eval(ENGINE+'\n;globalThis.E={mk,step,norm,best};');
+eval(ENGINE+'\n;globalThis.E={mk,step,norm,best,ok};');
 const S=globalThis.S, E=globalThis.E;
 
 let pass=0, fail=0;
@@ -90,6 +90,29 @@ function cleanWords(n){
   check(c.err.length===1&&c.pos===3,'strict: a jump across a passage is refused (pos '+c.pos+')');
   check(looseA.err.length===0&&looseA.pos===10,'forgiving mode would have credited the lost word (pos '+looseA.pos+')');
   check(looseB.err.length===0&&looseB.pos===9,'forgiving mode would have credited the wrong word (pos '+looseB.pos+')');
+}
+/* 7 exact matching after normalisation, and what a card is confirmed by */
+{
+  const exp=cleanWords(40);
+  const run=(toks,strict)=>{
+    const st=E.mk(exp,{first:null,bsm:null,strict});
+    const ev=E.step(st,toks.map(t=>({c:[t],fin:true})),true);
+    return {pos:st.pos,ok:ev.filter(e=>e.type==='ok').map(e=>e.idx),err:ev.filter(e=>e.type==='err')};
+  };
+  const near=exp[5].slice(0,5)+'ك';
+  const oneOff=run([0,1,2,3,4].map(i=>exp[i]).concat([near],[6,7,8].map(i=>exp[i])),true);
+  check(oneOff.err.length===1&&oneOff.err[0].kind==='wrong'&&oneOff.err[0].idx===5,
+    'one letter different is a mistake, not a match (wrong@'+(oneOff.err[0]&&oneOff.err[0].idx)+')');
+  const normOk=[
+    ['أَحَدٌ','احد'],['قُلْ','قل'],['رَحْمَة','رحمه'],['هُدًى','هدي'],['ٱلْكِتَٰب','الكتب']
+  ].every(([a,b])=>E.ok([E.norm(a)],E.norm(b)));
+  check(normOk,'normalisation still matches hamza, ta marbuta, alef maqsura and the diacritics');
+  check(!E.ok([E.norm('احد')],E.norm('احمد')),'a different word is still a different word');
+  const stopped=run([0,1,2,3,4].map(i=>exp[i]),true);
+  check(stopped.err.length===0,'a transcript that stops mid-range raises no card (pos '+stopped.pos+')');
+  const between=run([0,1,2,3,4,6,7,8].map(i=>exp[i]),true);
+  check(between.err.length===1&&between.err[0].kind==='skip'&&between.err[0].idx===5,
+    'a word missing between two recognised words is carded (skip@'+(between.err[0]&&between.err[0].idx)+')');
 }
 console.log('\n'+pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);
