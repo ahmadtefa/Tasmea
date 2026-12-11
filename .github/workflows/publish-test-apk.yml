@@ -1,0 +1,35 @@
+name: Publish Tasmea test APK
+
+on:
+  push:
+    branches: [delivery/android-apk-1.2.4]
+    paths: [.github/workflows/publish-test-apk.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-validation
+          run-id: '48787755438'
+          github-token: ${{ github.token }}
+          path: build
+
+      - name: Verify and publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          apk="$(find build -name app-release.apk -type f -print)"
+          test -f "$apk"
+          cp "$apk" tasmee.apk
+          echo 'ccc2deb9e321b51643e18766dbae7df2bf327d2d3b9cca02a2715fba82a8fa76  tasmee.apk' | sha256sum -c
+          printf '%s\n' 'نسخة اختبار أندرويد 1.2.4 (البناء 14)، تشمل نموذج التسميع المحلي.' > notes.md
+          gh release create android-offline-1.2.4 tasmee.apk \
+            --target fc6273f27aff695b1ccf77ce440535d40646bc16 \
+            --title 'تسميع 1.2.4 للأندرويد' --notes-file notes.md --prerelease --latest=false
