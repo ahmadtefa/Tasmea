@@ -291,3 +291,5 @@ body.theme-b #stallbar b{color:#e3c766}
   .mic-disc,.control-icon{width:32px;height:32px}
   .mic-disc .mic-icon{font-size:15px}
 }
+
+#offlineInstall{max-width:100%;font-size:inherit}

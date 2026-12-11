@@ -206,6 +206,16 @@
     </div>
 
     <div class="card">
+      <h3>التسميع بدون إنترنت</h3>
+      <p id="offlineStatus" class="small" role="status"></p>
+      <p class="small">إعداد أول مرة بالإنترنت. نزّل النموذج (132 ميجابايت)، ثم اختَر ملفه. اقرأ مقطعًا قصيرًا وتوقّف لحظة ليحلّله البرنامج.</p>
+      <a class="btn sec" href="https://github.com/khaledabdelsame84-create/Tasmea/releases/download/fc-quran-int8-v1/quran-fastconformer-int8.onnx" target="_blank" rel="noopener">تنزيل ملف النموذج</a>
+      <div class="setrow"><label class="lab" for="offlineInstall">اختَر ملف النموذج</label><input id="offlineInstall" type="file" accept=".onnx" disabled></div>
+      <div class="setrow"><label class="lab" for="offlineSelect">استخدم التسميع المحلي</label><input id="offlineSelect" type="checkbox" disabled></div>
+      <a class="small" href="https://huggingface.co/mohammed/fastconformer-quran-ar" target="_blank" rel="noopener">FastConformer Quran AR · CC BY 4.0 · نسخة ONNX كمية</a>
+    </div>
+
+    <div class="card">
       <h3>⬇️ العمل بدون إنترنت</h3>
       <p class="small">نزّل صوتيات السور التي تراجعها لتعمل الصفحة كاملة بلا اتصال.</p>
       <div class="setrow"><span class="lab">اختر سورة</span><select class="sel" id="dlSura"></select></div>

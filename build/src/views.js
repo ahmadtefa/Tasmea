@@ -374,8 +374,8 @@ $('btnDl').onclick=async()=>{
   $('btnDl').textContent='جارٍ التنزيل… 0/'+total;
   for(let a=1;a<=total;a++){
     const url=audioURL(si,a);
-    if(!url){done++;continue}
     try{
+      if(!url)throw new Error('Missing audio mapping');
       const hit=await c.match(url);
       if(!hit){const res=await fetch(url);if(res.ok)await c.put(url,res);else fail++}
     }catch(_){fail++}
@@ -415,7 +415,19 @@ function tajCheck(){
 /* ---------- wiring main buttons ---------- */
 $('btnMain').onclick=startSession;
 $('btnPause').onclick=()=>{if(paused)resumeSession();else pauseSession()};
-$('btnStop').onclick=()=>finish();
+$('btnStop').onclick=async ()=>{
+  const active=rec;
+  if(active?.local){
+    const button=$('btnStop');
+    button.disabled=true;
+    setMsg('جارٍ تحليل آخر مقطع…');
+    try{await active.finish()}finally{button.disabled=false}
+    if(rec!==active)return;
+    if(pendErr)pendFire();
+    if(!running)return;
+  }
+  finish();
+};
 $('btnReset2').onclick=()=>{running=false;paused=false;restoreOffer=false;busy=false;resumeSeq++;killRec();stopAudio();releaseWake();load();setUI()};
 $('btnListen').onclick=()=>{
   const p0=parts[0]||{sura:+suraSel.value,from:Math.max(1,+fromInp.value||1),to:Math.min(suraData(+suraSel.value).a.length,Math.max(1,+toInp.value||1))};
@@ -504,6 +516,7 @@ function boot(){
   else $('hintLine').textContent='افتح الصفحة في Chrome واسمح للميكروفون. التعرف على الكلام يحتاج إنترنت. البرنامج يقارن الكلمات فقط ولا يتحقق من التجويد.';
 }
 boot();
+initOffline();
 window.__TASMEE_OK=true;
 
 /* ---------- the Android shell's native recognizer: its own state, and a way out ---------- */

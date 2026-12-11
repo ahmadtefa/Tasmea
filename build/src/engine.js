@@ -16,8 +16,8 @@ const BSMSET=['بسم','الله','الرحمن','الرحيم'].map(x=>norm(x))
 function isBsm(c){return c.some(x=>BSMSET.indexOf(x)>=0||/^بسم/.test(x)||x==='الله'||/^الرحم/.test(x))}
 const ISTI=['اعوذ','بالله','من','الشيطان','الرجيم','السميع','العليم'].map(x=>norm(x));
 function isIsti(c){return c.some(x=>ISTI.indexOf(x)>=0)}
-function mk(exp,fl){return {exp,pos:0,cur:0,first:fl?fl.first:null,bsm:fl?fl.bsm:null,touched:false,lead:0}}
-function clone(s){return {exp:s.exp,pos:s.pos,cur:s.cur,first:s.first,bsm:s.bsm,touched:s.touched,lead:s.lead}}
+function mk(exp,fl){return {exp,pos:0,cur:0,first:fl?fl.first:null,bsm:fl?fl.bsm:null,touched:false,lead:0,strict:!!fl?.strict}}
+function clone(s){return {exp:s.exp,pos:s.pos,cur:s.cur,first:s.first,bsm:s.bsm,touched:s.touched,lead:s.lead,strict:s.strict}}
 // toks: [{c:[cands],fin:bool}] ; returns events [{type:'ok',idx}|{type:'err',...}]
 function step(st,toks,force){
  const ev=[],e=st.exp,N=e.length;
@@ -55,7 +55,7 @@ function step(st,toks,force){
    }
   }
  }
- if(!rep){ /* forward anchor: his words belong further ahead (a recognizer restart dropped the opening, or he continued while the app was busy) - jump to where he actually is instead of sitting on an old word */
+ if(!rep&&!st.strict){ /* forward anchor: his words belong further ahead (a recognizer restart dropped the opening, or he continued while the app was busy) - jump to where he actually is instead of sitting on an old word */
   const lim=Math.min(N-3,st.pos+40);
   for(let p=st.pos+1;p<=lim;p++){
    let mm=true;
@@ -66,7 +66,7 @@ function step(st,toks,force){
  }
  if(rep)continue
   // nothing recited yet: speech before the first word (isti'adha, "بسم الله", warm-up) is not a mistake
-  if(!st.touched&&st.pos===0&&st.lead<8){
+  if(!st.strict&&!st.touched&&st.pos===0&&st.lead<8){
    /* give the forward anchor three tokens to work with before swallowing the opening: he may have
       started in the middle of the ayah, and eating his first words one by one left the pointer at word 1 */
    if(toks.length-st.cur<3)return ev;
@@ -84,7 +84,7 @@ function step(st,toks,force){
      misheard it, and how far off it looks must not matter. A two letter transposition inside «كان»
      («كنا», similarity 0.33) used to switch this forgiveness off and card a word he had said. */
   const twoAhead=!!(n1&&n2&&st.pos+2<N&&ok(n1.c,e[st.pos+1])&&ok(n2.c,e[st.pos+2]));
-  if(n1&&st.pos+1<N&&ok(n1.c,e[st.pos+1])&&(!clear||twoAhead)){reveal(st.pos,st.pos+2);st.pos+=2;st.cur+=2;continue}
+  if(!st.strict&&n1&&st.pos+1<N&&ok(n1.c,e[st.pos+1])&&(!clear||twoAhead)){reveal(st.pos,st.pos+2);st.pos+=2;st.cur+=2;continue}
   // stray noise token followed by the right word
   if(n1&&ok(n1.c,w)&&!ok(T.c,e[st.pos+1])){st.cur++;continue}
   // skipped ahead?
@@ -101,14 +101,14 @@ function step(st,toks,force){
       recognizer lost and a word he skipped leave the same transcript, and carding the loss stops his
       session for something he did say. One word gap with the words after it in place is credited;
       two or more still card. */
-   if(gap.every(x=>x.length<=2)||(j===1&&conf)){reveal(st.pos,st.pos+j);st.pos+=j;skipped=true;break}
+   if(!st.strict&&(gap.every(x=>x.length<=2)||(j===1&&conf))){reveal(st.pos,st.pos+j);st.pos+=j;skipped=true;break}
    if(conf||(force&&fin)){ev.push({type:'err',kind:'skip',idx:st.pos,said:T.c[0],after:toks.length-st.cur-1,confidence:T.confidence,final:T.fin});return ev}
    if(!n1)return ev;
   }
   if(skipped)continue;
   if(s1>=0.6){reveal(st.pos,st.pos+1);st.pos++;st.cur++;continue}
   if(!n1&&!force)return ev;
-  if(!clear&&force&&!n1){reveal(st.pos,st.pos+1);st.pos++;st.cur++;continue}
+  if(!st.strict&&!clear&&force&&!n1){reveal(st.pos,st.pos+1);st.pos++;st.cur++;continue}
   if(!clear&&!(n1&&fin)&&!force)return ev;
   if(!fin&&!(toks.length-st.cur>=4))return ev;
   ev.push({type:'err',kind:'wrong',idx:st.pos,said:T.c[0],after:toks.length-st.cur-1,confidence:T.confidence,final:T.fin});return ev;

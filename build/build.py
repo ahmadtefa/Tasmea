@@ -4,7 +4,7 @@ import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'build' / 'src'
-VER = '17.48'
+VER = '17.49'
 CACHE = (ROOT / 'sw.js').read_text(encoding='utf-8').split("const CACHE = '")[1].split("'")[0]
 
 def read(p): return (SRC / p).read_text(encoding='utf-8')
@@ -52,7 +52,7 @@ const PG={pages};
 
 app_js = '<script>\n' + '\n'.join([
     read('wakevid.js'), read('engine.js'), read('store.js'),
-    read('session.js'), read('views.js')
+    read('offline.js'), read('session.js'), read('views.js')
 ]) + '\n</script>\n'
 
 
@@ -64,7 +64,7 @@ function __tasWd(){
   d.textContent='حدث خطأ في تحميل التطبيق — اضغط هنا لإعادة التحميل';
   d.onclick=function(){
     try{navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()});});}catch(e){}
-    try{caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)});});}catch(e){}
+    try{caches.keys().then(function(ks){ks.filter(function(k){return k.indexOf('tasmee-v')===0}).forEach(function(k){caches.delete(k)});});}catch(e){}
     setTimeout(function(){location.reload(true)},400);
   };
   document.body.appendChild(d);

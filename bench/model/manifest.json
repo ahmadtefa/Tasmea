@@ -32,7 +32,7 @@
     "weights": "1025x512",
     "tokens": 1024
   },
-  "note": "Benchmark only. The shipped app (index.html) does not use this model.",
+  "note": "Used by the benchmark and optional on-device recognition in the web app.",
   "aux": {
     "ctc_w.bin": "1025x512 float32 row-major",
     "ctc_b.bin": "1025 float32",

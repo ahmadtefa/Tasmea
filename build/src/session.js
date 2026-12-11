@@ -152,7 +152,7 @@ function buildFlags(){
     bsm[i]=!!w.bsm;
     first[i]=(w.ay===0||w.ay===1)&&(i===0||words[i-1].sura!==w.sura);
   });
-  return {first,bsm};
+  return {first,bsm,strict:SET.localSpeech};
 }
 
 function wordsKey(){return words.length?(words[0].sura+':'+words[0].ay+'→'+words[words.length-1].sura+':'+words[words.length-1].ay+'#'+words.length):'none'}
@@ -575,7 +575,7 @@ function mergeSegs(base,fresh,ri){
      «الرحمن الرحيم», words 8-9, which also sit in 1:1 — dropping those froze the session at
      word 8), and a rejection never leaves the stream unable to advance: the repeated tokens are
      marked consumed instead of being thrown away. */
-  if(st&&st.cur>0&&fresh.length){
+  if(st&&st.cur>0&&fresh.length&&!rec?.local){
     /* Only the tokens past the cursor can be a re-delivery: a growing partial that starts at the
        ayah opening repeats words he has already been credited with, and reading the whole partial
        as the chunk made the guard eat the new word that followed them («إِنَّ اللَّهَ»: «إِنَّ»
@@ -635,6 +635,17 @@ const LOW_SPEECH_CONFIDENCE=0.55;
 let uncertainError=null;
 
 function needsClearerSpeech(error){
+  if(rec?.local){
+    const attempt=rec.results.length;
+    const previous=uncertainError;
+    if(previous&&previous.recSeq===recSeq&&previous.attempt!==attempt&&
+       previous.idx===error.idx&&previous.kind===error.kind&&previous.said===error.said)return false;
+    uncertainError={idx:error.idx,kind:error.kind,said:error.said,recSeq,attempt};
+    st.cur=flat().length;
+    tent=st.pos;
+    setMsg('لم أتأكد مما سمعته عند '+wHere(words[error.idx])+' — أعد من نفس الموضع');
+    return true;
+  }
   if(error.confidence==null||error.confidence>=LOW_SPEECH_CONFIDENCE)return false;
   if(!error.final)return true;
   const previous=uncertainError;
@@ -1077,7 +1088,12 @@ let recSeq=0, recErrN=0, resumeSeq=0;
 let micNote='—',recEmptyN=0,recStarts=0,lastResultAt=0,recStallN=0,micRebuildNote='';
 function killRec(){recSeq++;if(rec){const o=rec;rec=null;try{o.onend=null;o.onresult=null;o.onerror=null;o.abort()}catch(_){}}}
 function startRec(){
-  killRec();const my=recSeq;const r=new SR();rec=r;r._base=segsBase;segsBase=null;
+  killRec();
+  const my=recSeq;
+  const Recognizer=SET.localSpeech?LocalSpeechRecognition:SR;
+  const r=new Recognizer();
+  rec=r;r._base=segsBase;segsBase=null;
+  if(r.local)setMsg('جارٍ تجهيز التسميع على الجهاز…');
   recStarts++;let gotResult=false;lastResultAt=Date.now();micNote='يستمع — محاولة '+recStarts;
   if(recStallN>=3)recStallN=0;   /* a deliberate new attempt starts the count over */
   /* the shim in the Android shell can start and then never answer: after 8s with no result at all,
@@ -1090,7 +1106,7 @@ function startRec(){
   /* the shell ends and reopens the recognizer by itself at every breath, and that new listen is
      real progress: without this the page counted a healthy quiet session as a dead microphone */
   r._started=false;
-  r.onstart=()=>{if(my!==recSeq||rec!==r)return;r._started=true;updateMicStatus();lastResultAt=Date.now();lastAct=Date.now();recStallN=0;
+  r.onstart=()=>{if(my!==recSeq||rec!==r)return;r._started=true;if(r.local)setMsg('اقرأ مقطعًا قصيرًا وتوقّف لحظة للتحليل');else updateMicStatus();lastResultAt=Date.now();lastAct=Date.now();recStallN=0;
     micNote='يستمع — محاولة '+recStarts;try{if(SET.diag)diagUpd()}catch(_){}};
   r.onresult=e=>{if(busy||my!==recSeq||rec!==r)return;recErrN=0;gotResult=true;recEmptyN=0;recStallN=0;lastResultAt=Date.now();lastAct=Date.now();if(waiting){waiting=false;setUI()}
    try{
@@ -1132,6 +1148,13 @@ function startRec(){
    if(code==='not-allowed'||code==='service-not-allowed'){
      pauseSession();
      setMsg('اسمح للميكروفون من إعدادات المتصفح، ثم اضغط «متابعة»');
+     return;
+   }
+   if(code==='local-model'||code==='local-overload'){
+     pauseSession();
+     setMsg(code==='local-overload'
+       ?'التحليل بطيء على الجهاز — اضغط «متابعة» واقرأ مقاطع أقصر مع وقفات'
+       :'تعذر تشغيل النموذج المحلي — افحص ملف النموذج في الإعدادات');
      return;
    }
    if(code==='audio-capture'){
@@ -1249,7 +1272,7 @@ function pauseSession(){
 }
 function resumeSession(){
   if(!paused)return;
-  if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
+  if(!canStartRecognition())return;
   const wasOffer=restoreOffer;
   paused=false;running=true;busy=false;restoreOffer=false;recStallN=0;
   stopAudio();syncWake();ensureScrollWatch();softResetSpeech();startRec();savedPos=st.pos;
@@ -1421,6 +1444,7 @@ function updateMicStatus(){
 function setUI(){
   const bM=$('btnMain'),t=$('btnMainTxt'),bP=$('btnPause'),bS=$('btnStop'),m=$('msg');
   updateMicStatus();
+  refreshOfflineControls();
   bP.classList.toggle('is-paused',paused);
   bM.disabled=running;
   if(running){
@@ -1441,16 +1465,26 @@ function setUI(){
 }
 
 /* ---------- main button ---------- */
+function canStartRecognition(){
+  if(SET.localSpeech){
+    if(offlineReady)return true;
+    setMsg('نموذج التسميع المحلي غير جاهز — افتح الإعدادات وجهّز النموذج');
+    return false;
+  }
+  if(SR)return true;
+  alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome أو فعّل التسميع المحلي من الإعدادات.');
+  return false;
+}
 function startSession(){
   if(paused){resumeSession();return}
-  if(!SR){alert('المتصفح لا يدعم التعرف على الكلام. استخدم Chrome.');return}
+  if(!canStartRecognition())return;
   stopAudio();errCardHide();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
   resetSpeech();dgReset();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();
   ensureScrollWatch();   /* his first touch must count, even before the first paint */
   startRec();
   stallKick();lastTent=st.pos;
   sessStart=Date.now();
-  setMsg(sessMode==='test'||sessMode==='final'?'ابدأ القراءة من حفظك…':'ابدأ التلاوة…');
+  if(!SET.localSpeech)setMsg(sessMode==='test'||sessMode==='final'?'ابدأ القراءة من حفظك…':'ابدأ التلاوة…');
   setUI();
 }
 
@@ -1496,7 +1530,7 @@ document.addEventListener('visibilitychange',()=>{
   if(needWake())syncWake();
 });
 /* the updater may reload the page only when nothing is running: a correction must never be cut off */
-window.__tasmeeBusy=function(){return !!(running||busy)};
+window.__tasmeeBusy=function(){return !!(running||busy||offlineInstalling)};
 window.addEventListener('pagehide',()=>{if(running)pauseSession();else if(paused)saveState()});
 window.addEventListener('pageshow',e=>{if(!e.persisted)return;if(running)pauseSession()});
 document.addEventListener('freeze',()=>{if(running)pauseSession();else if(paused)saveState()});
