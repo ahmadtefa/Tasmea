@@ -3,16 +3,6 @@
   "file": "quran-fastconformer-int8.onnx",
   "size": 132305118,
   "sha256": "2daa42e649c460af42d35455e382967c648bc6e5fb0f48d1c232df85550d796d",
-  "parts": [
-    "quran-fc-int8.part00",
-    "quran-fc-int8.part01",
-    "quran-fc-int8.part02"
-  ],
-  "partSizes": [
-    45000000,
-    45000000,
-    42305118
-  ],
   "model": "mohammed/fastconformer-quran-ar",
   "modelUrl": "https://huggingface.co/mohammed/fastconformer-quran-ar",
   "license": "CC-BY-4.0",
@@ -49,5 +39,6 @@
     "fb.bin": "80x257 float32 mel filterbank",
     "win.bin": "400 float32 hann window",
     "tokens.json": "1024 SentencePiece tokens, id order"
-  }
+  },
+  "hosting": "not in this repo: GitHub Pages refuses the build with files this size (build errored 2026-12-11 13:24). The same bytes are a release asset: https://github.com/khaledabdelsame84-create/Tasmea/releases/download/fc-quran-int8-v1/quran-fastconformer-int8.onnx"
 }
