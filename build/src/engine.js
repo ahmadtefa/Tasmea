@@ -102,7 +102,7 @@ function step(st,toks,force){
       session for something he did say. One word gap with the words after it in place is credited;
       two or more still card. */
    if(gap.every(x=>x.length<=2)||(j===1&&conf)){reveal(st.pos,st.pos+j);st.pos+=j;skipped=true;break}
-   if(conf||(force&&fin)){ev.push({type:'err',kind:'skip',idx:st.pos,said:T.c[0],after:toks.length-st.cur-1});return ev}
+   if(conf||(force&&fin)){ev.push({type:'err',kind:'skip',idx:st.pos,said:T.c[0],after:toks.length-st.cur-1,confidence:T.confidence,final:T.fin});return ev}
    if(!n1)return ev;
   }
   if(skipped)continue;
@@ -111,7 +111,7 @@ function step(st,toks,force){
   if(!clear&&force&&!n1){reveal(st.pos,st.pos+1);st.pos++;st.cur++;continue}
   if(!clear&&!(n1&&fin)&&!force)return ev;
   if(!fin&&!(toks.length-st.cur>=4))return ev;
-  ev.push({type:'err',kind:'wrong',idx:st.pos,said:T.c[0],after:toks.length-st.cur-1});return ev;
+  ev.push({type:'err',kind:'wrong',idx:st.pos,said:T.c[0],after:toks.length-st.cur-1,confidence:T.confidence,final:T.fin});return ev;
  }
  return ev;
 }

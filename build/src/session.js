@@ -157,6 +157,8 @@ function buildFlags(){
 
 function wordsKey(){return words.length?(words[0].sura+':'+words[0].ay+'→'+words[words.length-1].sura+':'+words[words.length-1].ay+'#'+words.length):'none'}
 function load(){
+  uncertainError=null;
+  pendClear();
   clearAyahReveal();
   if(!parts.length){
     parts=resolveParts();
@@ -513,7 +515,7 @@ function render(){
   updStrip();
 }
 
-function resetSpeech(){segs=[];segsBase=null;st.cur=0;tent=st.pos;prevAllKey='';prevCur=-1;clearTimeout(errTimer);errTimer=null}
+function resetSpeech(){pendClear();segs=[];segsBase=null;st.cur=0;tent=st.pos;prevAllKey='';prevCur=-1;clearTimeout(errTimer);errTimer=null}
 /* soft reset for recognizer restarts: keep the consumed pointer st.cur and hand the old transcript to the new recognizer session, so the word index only ever advances */
 function softResetSpeech(){if(segs.length)segsBase=segs.slice();segs=[];tent=st.pos;prevAllKey='';prevCur=-1;clearTimeout(errTimer);errTimer=null}
 /* A chunk of two or more tokens that is word for word a run of words already consumed is a
@@ -629,12 +631,32 @@ let errAudioTok=0;
    word came back, nothing happens and he never sees a card. A real mistake keeps failing every
    delivery, so it is still carded, two seconds later. */
 const ERR_HOLD_MS=2000;
+const LOW_SPEECH_CONFIDENCE=0.55;
+let uncertainError=null;
+
+function needsClearerSpeech(error){
+  if(error.confidence==null||error.confidence>=LOW_SPEECH_CONFIDENCE)return false;
+  if(!error.final)return true;
+  const previous=uncertainError;
+  const confirmed=previous&&previous.recSeq!==recSeq&&previous.idx===error.idx&&
+    previous.kind===error.kind&&previous.said===error.said;
+  if(confirmed)return false;
+
+  uncertainError={idx:error.idx,kind:error.kind,said:error.said,recSeq};
+  busy=true;
+  killRec();
+  resetSpeech();
+  setMsg('الصوت مش واضح عند '+wHere(words[error.idx])+' — أعد من نفس الموضع');
+  resumeMic(300);
+  return true;
+}
 let pendErr=null, pendTimer=null;
 function pendClear(){pendErr=null;if(pendTimer){clearTimeout(pendTimer);pendTimer=null}}
 function pendPark(ev){
   if(!ev||!st)return;
   if(!pendErr||pendErr.idx!==ev.idx||pendErr.kind!==ev.kind){pendErr={idx:ev.idx,kind:ev.kind,said:ev.said,after:ev.after,pos:st.pos,n:1}}
   else pendErr.n++;
+  pendErr.lowFinal=ev.final&&ev.confidence!=null&&ev.confidence<LOW_SPEECH_CONFIDENCE;
   /* the next hypothesis still shows the same word wrong: that is the confirmation, and the card
      comes at once instead of making him recite another two seconds into a correction that has
      already been confirmed */
@@ -642,7 +664,7 @@ function pendPark(ev){
   if(!pendTimer)pendTimer=setTimeout(pendFire,ERR_HOLD_MS);
 }
 function pendFire(){
-  pendTimer=null;const pe=pendErr;
+  clearTimeout(pendTimer);pendTimer=null;const pe=pendErr;
   if(!pe)return;
   if(!running||paused||busy||!st){pendErr=null;return}
   let ev=null;
@@ -671,6 +693,8 @@ function handleErr(r){
     if(words[st.pos])setMsg('تابع من كلمة «'+words[st.pos].t+'» في '+wHere(words[st.pos]));
     return;
   }
+  if(needsClearerSpeech(r))return;
+  uncertainError=null;
   busy=true;killRec();stopAudio();
   const i=r.idx,w=words[i];
   /* A recorded mistake lives in the report only: the word keeps its normal colour, nothing stays
@@ -805,6 +829,7 @@ function resumeMic(ms){const tk=++resumeSeq;setTimeout(()=>{if(tk!==resumeSeq)re
    finished, or before a session has started. */
 function seekToWord(i){
   if(sessMode==='mut'||!words.length||!st)return;
+  uncertainError=null;pendClear();
   i=Math.max(0,Math.min(words.length-1,i));
   const w=words[i];if(!w)return;
   ended=false;endPos=0;
@@ -836,7 +861,7 @@ function seekToWord(i){
 }
 
 /* ---------- flatten recognized segments (from v15) ---------- */
-function flatOf(list){const out=[];(list||[]).forEach(sg=>{const a0=sg.alts[0]||[];for(let j=0;j<a0.length;j++){const c=[a0[j]];sg.alts.slice(1).forEach(al=>{if(al.length===a0.length){if(al[j])c.push(al[j])}else c.push(al.join(''))});out.push({c,fin:sg.fin})}});return out}
+function flatOf(list){const out=[];(list||[]).forEach(sg=>{const a0=sg.alts[0]||[];for(let j=0;j<a0.length;j++){const c=[a0[j]];sg.alts.slice(1).forEach(al=>{if(al.length===a0.length){if(al[j])c.push(al[j])}else c.push(al.join(''))});out.push({c,fin:sg.fin,confidence:sg.confidence})}});return out}
 function flat(){return flatOf(segs)}
 
 /* «مش عايز يرجعني لكلمة عديتها»: a delivery whose tokens are a contiguous run of words he has
@@ -939,6 +964,7 @@ function onWords(){
     st.pos=tent;st.cur=sim2.cur;if(st.pos>maxPos)maxPos=st.pos;
     if(st.pos>posB){lastProg=Date.now();stallRestarts=0;hideStall()}
   }
+  if(uncertainError&&st.pos!==uncertainError.idx)uncertainError=null;
   if(tent>lastTent){lastTent=tent;lastProg=Date.now();stallRestarts=0;hideStall()}
   paint();
   if(st.pos!==savedPos){savedPos=st.pos;queueSave()}
@@ -1030,11 +1056,17 @@ function readResults(e){
   for(let ii=0;ii<items.length;ii++){
     const R=items[ii];
     if(R===undefined||R===null)continue;
-    const alts=[];const nalt=(typeof R.length==='number'&&R.length>0)?R.length:1;
+    const alts=[];let confidence=null;const nalt=(typeof R.length==='number'&&R.length>0)?R.length:1;
     for(let k=0;k<nalt;k++){const alt=R[k]||R;const tx=(alt&&alt.transcript!==undefined)?alt.transcript:alt;
       if(typeof tx!=='string'||!tx)continue;
-      const t=tx.split(/\s+/).map(norm).filter(Boolean);if(t.length)alts.push(t)}
-    if(alts.length)out.push({alts,fin:!!(R.isFinal!==undefined?R.isFinal:R.final),idx:ii});
+      const t=tx.split(/\s+/).map(norm).filter(Boolean);
+      if(!t.length)continue;
+      if(!alts.length&&Number.isFinite(alt.confidence)&&alt.confidence>0&&alt.confidence<=1){
+        confidence=alt.confidence;
+      }
+      alts.push(t);
+    }
+    if(alts.length)out.push({alts,confidence,fin:!!(R.isFinal!==undefined?R.isFinal:R.final),idx:ii});
   }
   const ri=(e&&typeof e.resultIndex==='number'&&e.resultIndex>0)?e.resultIndex:0;
   return {items:out,ri:ri};
@@ -1091,16 +1123,26 @@ function startRec(){
     setTimeout(()=>{if(running&&!busy&&rec===r){softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){if(rec===r)rec=null;setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}}},d);
     return;
    }
+   if(pendErr?.lowFinal){pendFire();if(busy||rec!==r)return}
    recEmptyN=0;softResetSpeech();r._base=segsBase;segsBase=null;try{r.start()}catch(_){if(rec===r)rec=null;setTimeout(()=>{if(running&&!busy&&!rec)startRec()},600)}};
   r.onerror=e=>{
-   micNote='خطأ: '+((e&&e.error)||'؟');try{if(SET.diag)diagUpd()}catch(_){}
-   if(e.error==='not-allowed'||e.error==='service-not-allowed'){running=false;releaseWake();setUI();alert('اسمح للميكروفون من إعدادات المتصفح');return}
-   if(e.error==='audio-capture'){r._dead=true;pauseSession();return}
+   if(my!==recSeq||rec!==r||!running||busy)return;
+   const code=e?.error;
+   micNote='خطأ: '+(code||'؟');try{if(SET.diag)diagUpd()}catch(_){}
+   if(code==='not-allowed'||code==='service-not-allowed'){
+     pauseSession();
+     setMsg('اسمح للميكروفون من إعدادات المتصفح، ثم اضغط «متابعة»');
+     return;
+   }
+   if(code==='audio-capture'){
+     pauseSession();
+     setMsg('الميكروفون غير متاح — تأكد من توصيله، ثم اضغط «متابعة»');
+     return;
+   }
    r._dead=true;
-   if(!running||busy)return;
    recErrN++;const d=Math.min(20000,700*Math.pow(2,Math.min(recErrN,5)));
    /* a deaf window he cannot see looks like the app ignoring him: say how long the wait is */
-   if(d>=2000&&running)try{setMsg('انقطع الاتصال بالتعرف على الكلام — أعيد المحاولة بعد '+arD(Math.round(d/1000))+' ث، تابع القراءة')}catch(_){}
+   if(d>=2000&&running)try{setMsg('انقطع الاتصال بالتعرف على الكلام — أعيد المحاولة بعد '+arD(Math.round(d/1000))+' ث. انتظر رجوع الميكروفون.')}catch(_){}
    setTimeout(()=>{if(running&&!busy&&rec===r){softResetSpeech();startRec()}},d);
   };
   try{r.start()}
