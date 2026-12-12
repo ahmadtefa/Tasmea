@@ -54,6 +54,7 @@
   <div class="dg-r"><b>المؤشر:</b> <span id="dgPtr">0</span> / <span id="dgTot">0</span></div>
   <div class="dg-r"><b>مثبت فعليًا (rev):</b> <span id="dgRev">0 / 0</span> <span id="dgDrift" style="color:#ffc9c9"></span></div>
   <div class="dg-r"><b>كلمات المحرك / كلمات النطاق:</b> <span id="dgEng">0 / 0</span></div>
+  <div class="dg-r"><b>آخر مقطع (صوت ← تحليل):</b> <span id="dgSeg">—</span></div>
   <div class="dg-r"><b>آخر تعارض:</b> <span id="dgMiss">لا يوجد</span></div>
   <div class="dg-r"><b>متأخر متجاهَل:</b> <span id="dgStale">0</span></div>
   <div class="dg-r"><b>مكرر / إسقاط / تداخل:</b> <span id="dgDup">0 / 0 / 0</span></div>
@@ -220,6 +221,7 @@
     <div class="card">
       <h3>التسميع بدون إنترنت</h3>
       <p id="offlineStatus" class="small" role="status"></p>
+      <div class="setrow"><span class="lab">قياس المحرك<span class="hint">وقت تجهيز المحرك وفتح الميك وأول نتيجة وآخر مقطع — الأرقام تتحدث لحظيًا</span></span><span id="engStat">—</span></div>
       <div id="offlineWebSetup">
       <p class="small">إعداد أول مرة بالإنترنت. نزّل النموذج (132 ميجابايت)، ثم اختَر ملفه. اقرأ مقطعًا قصيرًا وتوقّف لحظة ليحلّله البرنامج.</p>
       <a class="btn sec" href="https://github.com/khaledabdelsame84-create/Tasmea/releases/download/fc-quran-int8-v1/quran-fastconformer-int8.onnx" target="_blank" rel="noopener">تنزيل ملف النموذج</a>
@@ -253,10 +255,6 @@
   <div class="rb-txt">تحب تكمل من حيث وقفت؟ <b id="restoreWhere"></b></div>
   <div class="rb-btns"><button type="button" id="restoreYes">كمّل</button><button type="button" id="restoreNo">من البداية</button></div>
 </div>
-<div id="focusbar" aria-label="تحكم أثناء التسميع">
-    <button type="button" id="focusPause">إيقاف</button>
-    <button type="button" id="focusStop">إنهاء</button>
-  </div>
   <div id="actions">
     <div class="recorder">
       <button id="btnPause" class="recorder-side hidden">

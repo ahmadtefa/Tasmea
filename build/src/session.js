@@ -41,6 +41,29 @@ function wordEndMs(suraIdx, ay, j0, cnt, extra){
   return (v===undefined||isNaN(v))?0:Math.max(0,v);
 }
 
+/* The window of ONE word inside the ayah's audio. Exact when the chosen reciter has word timings
+   (الحصري); otherwise the same window is taken from the timing table and scaled by the ratio of
+   the two recitations' ayah lengths, so the shaikh he chose in the settings still says exactly
+   that word — v17.57: «المفروض يعيد الكلمة اللي أخطأت فيها بصوت الشيخ اللي اخترته». */
+function wordWindow(suraIdx,ay,j0,cnt){
+  const tm=(TM[suraIdx]||[])[ay-1];
+  if(!tm||!tm.length)return null;
+  const at=idx=>{
+    let k=idx;
+    if(tm.length!==cnt)k=Math.min(tm.length-1,Math.round(idx*tm.length/Math.max(1,cnt)));
+    const v=tm[k];
+    return (v===undefined||isNaN(v))?null:Math.max(0,v);
+  };
+  const startAt=at(j0);
+  if(startAt==null)return null;
+  const lastAt=at(cnt-1);
+  const gap=tm.length>1?Math.max(250,tm[tm.length-1]-tm[tm.length-2]):800;
+  const total=Math.max(startAt+400,(lastAt==null?startAt:lastAt)+gap);
+  let endAt=at(j0+1);
+  if(endAt==null||endAt<=startAt)endAt=(j0+1>=cnt)?total:startAt+Math.max(350,Math.round(total/cnt));
+  return {start:Math.max(0,startAt-120),end:Math.min(total,endAt+150),total,exact:hasTimings()};
+}
+
 /* words: [{t(display), n(norm), ay, sura(0-based)}]; session over a list of (sura, from, to) parts */
 let parts=[], words=[], st=null, rec=null, running=false, busy=false, rev=[], errCount=[], segs=[], tent=0,
     showErr=-1, errTimer=null, sdone=0, errWord=false, lastErrIdx=-1;
@@ -126,11 +149,11 @@ function resolveParts(){
 function scopeName(){
   // short human name of the current scope for stats/report
   const p=parts[0];
-  if(selMode==='page'){const pg=PG.pages[curPage-1];return 'صفحة '+arD(curPage)+' ('+ayatWord(pg.count)+') — الجزء '+JUZ_ORD[pg.juz-1]+' — '+sname(p.sura)+' '+arD(p.from)+'–'+arD(p.to)+(parts.length>1?' إلى '+sname(parts[parts.length-1].sura)+' '+arD(parts[parts.length-1].to):'')}
+  if(selMode==='page'){const pg=PG.pages[curPage-1];return 'صفحة '+arD(curPage)+' — '+sname(p.sura)+' '+arD(p.from)+'–'+arD(p.to)+(parts.length>1?' إلى '+sname(parts[parts.length-1].sura)+' '+arD(parts[parts.length-1].to):'')}
   if(selMode==='juz'){const n=+$('partSel').value;return 'الجزء '+JUZ_ORD[n-1]}
   if(selMode==='hizb'){const n=+$('partSel').value;return 'الحزب '+arD(n)}
   if(selMode==='rub'){const n=+$('partSel').value;return 'ربع الحزب '+arD(n)}
-  return sname(p.sura)+' '+p.from+'–'+p.to;
+  return sname(p.sura)+' '+arD(p.from)+'–'+arD(p.to);
 }
 
 const SKEY='tas16_session';
@@ -178,7 +201,17 @@ function load(){
   /* a different range is a different session: what he recited before must not sit on new words.
      The same range re-rendered (tab return, a re-layout, a settings touch) keeps it. */
   const rk=wordsKey(), sameRange=(rk===lastRangeKey);
-  if(!sameRange){sessMap=Object.create(null);lastRangeKey=rk}
+  if(!sameRange){
+    sessMap=Object.create(null);lastRangeKey=rk;
+    /* v17.58: a different range is a different session. The end screen and its counters belong to
+       the range that produced them — «٢ خطأ» and «٠٪» from the last session were still sitting on
+       the header and the report of a brand new range before he had said a word. */
+    ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';
+    badWords={};showErr=-1;lastErrIdx=-1;
+    const rp0=$('report'),rx0=$('repExtra'),rs0=$('repScore'),rw0=$('repWords'),bt0=$('btnTestMistakes');
+    if(rp0)rp0.innerHTML='';if(rx0)rx0.innerHTML='';if(rs0)rs0.innerHTML='';if(rw0)rw0.innerHTML='';
+    if(bt0)bt0.style.display='none';
+  }
   /* v17.31: a re-render of the same range is a repaint, not a reset. Rebuilding the word list
      used to put the pointer back at 0 while sessMap kept the recited words painted, so the app
      announced the first word of the hizb as «الصحيح» while the screen showed him 40 words in.
@@ -211,7 +244,7 @@ function load(){
   const tv=$('view-tasmee'); if(tv)tv.scrollTop=0;
   renderStrip();
   /* coming back to a finished session must show the same screen, not a reset one */
-  if(ended&&lastRangeKey===wordsKey()&&endPos>0){
+  if(ended&&sameRange&&endPos>0){
     st.pos=Math.min(endPos,words.length);errCount=endErrs.slice();
     $('report').innerHTML=endReport;$('repExtra').innerHTML=endExtra;$('rep').style.display='block';
     setMsg(endMsg);
@@ -220,6 +253,24 @@ function load(){
 }
 
 function setMsg(t){ $('msg').textContent=t; updateMicStatus(); }
+
+/* «خلّي سطر التشخيص ظاهر في الإعدادات»: the same numbers the diag panel shows, in plain words,
+   where he can read them without turning anything on. */
+function updEngStat(){
+  const el=$('engStat'); if(!el)return;
+  const out=[];
+  try{
+    if(engineReadyMs)out.push('المحرك جاهز بعد '+(engineReadyMs/1000).toFixed(1)+' ث من فتح التطبيق');
+    if(engineLoadMs)out.push('قراءة ملف النموذج '+(engineLoadMs/1000).toFixed(1)+' ث');
+  }catch(_){}
+  if(rec){
+    if(rec.micOpenMs)out.push('الميك فتح بعد '+(rec.micOpenMs/1000).toFixed(1)+' ث من الضغط');
+    if(rec.firstResultMs)out.push('أول نتيجة بعد '+(rec.firstResultMs/1000).toFixed(1)+' ث من أول صوت');
+    if(rec.lastAudioMs!=null)out.push('آخر مقطع: '+(rec.lastAudioMs/1000).toFixed(2)+' ث صوت ← '+(rec.lastDecodeMs!=null?rec.lastDecodeMs+' مللي':'—')+' تحليل');
+  }
+  el.textContent=out.length?out.join(' · '):'—';
+}
+setInterval(()=>{try{updEngStat()}catch(_){}},1000);
 
 /* ---------- diagnostics (opt-in from settings) ---------- */
 let diagRaw='',diagN=0,diagErr='',diagMiss='',diagStale=0,diagDup=0,diagDrop=0,diagCat=0;
@@ -262,6 +313,7 @@ function diagUpd(){
  const drb=$('dgReb');if(drb)drb.textContent=micRebuildNote||'لا يوجد';
  const dm=$('dgMiss');if(dm)dm.textContent=diagMiss||'لا يوجد';
  const now=performance.now();
+ const sg=$('dgSeg');if(sg)sg.textContent=(rec&&rec.lastAudioMs!=null)?((rec.lastAudioMs/1000).toFixed(2)+' ث ← '+(rec.lastDecodeMs!=null?rec.lastDecodeMs+' مللي':'—')):'—';
  const rt=$('dgRate');if(rt){const span=Math.min(10000,now-dgStartAt);
    rt.textContent=span>800?((dgPartN_in10()*1000/span).toFixed(1)+' / ث'):'—'}
  const gp=$('dgGap');if(gp)gp.textContent=dgGapN?((dgGapSum/dgGapN).toFixed(0)+' / '+dgGapMax.toFixed(0)+' مللي ثانية'):'—';
@@ -359,10 +411,14 @@ function updStats(){
   const frozen=(running&&said-com>=5&&arriving&&(now-comAt>=8000));
   const drift=frozen?(' — مثبت '+com+' فقط'):'';
   const before=prev?(' — سابقًا '+prev):'';
-  const p=parts[0];
+  /* «لازم يبان واضح: النطاق المختار، والآية اللي هو فيها دلوقتي»: the header names the range and,
+     while a session is live or just finished, the ayah he is standing in. */
+  const live=!!(st&&words.length&&(running||paused||ended));
+  const cw=live?curWord():null;
+  const here=live?(' · الآن: '+(cw&&cw.ay===0?'البسملة':'الآية '+arD(cw?cw.ay:0))):'';
   $('headstats').textContent = (sessMode==='review'&&parts.length>1)
-    ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+before+drift)
-    : (scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+before+drift);
+    ? ('مراجعة '+parts.length+' مواضع — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+before+drift+here)
+    : ('النطاق: '+scopeName()+' — '+said+'/'+words.length+' كلمة'+(errCount.length?' — '+errCount.length+' خطأ':'')+before+drift+here);
 }
 
 /* one word's classes: the live session state plus what this session already recited */
@@ -738,13 +794,13 @@ function handleErr(r){
   }
   const k=ayStart(i),j0=i-k;
   let cnt=0;while(k+cnt<words.length&&words[k+cnt].ay===w.ay&&words[k+cnt].sura===w.sura)cnt++;
-  const smStart=wordStartMs(w.sura,w.ay,j0,cnt);
-  /* «الشيخ بيقول كلمة والأوديو بيقف في نصها»: the clip used to be cut at a flat 4 s, which lands
-     inside a word. It now runs to the start of the fifth word after the mistake word, so it always
-     ends on a word boundary and he hears four complete words. When the ayah ends first, the clip
-     ends with the ayah. */
-  const smEnd=wordEndMs(w.sura,w.ay,j0,cnt,5);
-  const clipMs=(smEnd>smStart)?Math.min(15000,smEnd-smStart):4000;
+  /* v17.57: the clip is the word he got wrong and nothing else — from its own start to the start
+     of the word after it. v17.50 played five words from the mistake, so the correction drifted
+     past the word he actually missed. */
+  const win=wordWindow(w.sura,w.ay,j0,cnt);
+  const smStart=win?win.start:0;
+  const smEnd=win?win.end:0;
+  const clipMs=(win&&win.end>win.start)?Math.max(400,Math.min(4000,win.end-win.start)):4000;
   const okT=smStart>0;
   errWord=okT;
   /* forward only: consume the word he missed and the token that missed it, so the next words he
@@ -792,7 +848,7 @@ function handleErr(r){
   guard=setTimeout(()=>checkAudio(myTok),2500);
   setTimeout(()=>{if(myTok!==errAudioTok)return;if(aud){try{stopAudio()}catch(_){};afterAudio(true)}},clipMs);
   setMsg((okT?'توقفت عند كلمة «'+w.t+'» في '+wHere(w):'غلطت في '+wHere(w))+'، استمع ثم تابع من '+nextT);
-  playOneAyah(w.sura,w.ay,afterAudio,smStart);
+  playOneAyah(w.sura,w.ay,afterAudio,smStart,smEnd);
 }
 /* ---------- the correction card can be swiped away ---------- */
 /* «ممكن أنا بصباعي أشيلها يمين أو شمال... أشيل الإشعارات اللي بتطلع لي بسبب الغلط عشان أبص على
@@ -1249,11 +1305,27 @@ function audioURL(suraIdx, ay){
 }
 function stopAudio(){playGen++;resumeSeq++;if(aud){const a=aud;aud=null;a.onended=null;a.onerror=null;try{a.pause()}catch(_){}}$('stopaud').style.display='none';syncWake()}
 function showStopAud(){$('stopaud').style.display='block';syncWake()}
-function playOneAyah(suraIdx,ay,done,startMs){
+function playOneAyah(suraIdx,ay,done,startMs,endMs){
   const url=audioURL(suraIdx,ay);
   if(!url){setMsg('لا يتوفر ملف صوتي لهذه الآية بهذه الرواية/القارئ');done&&done(false);return}
-  stopAudio();const g=playGen;const st0=startMs>0?startMs/1000:0;const a=new Audio(url+(st0?'#t='+st0.toFixed(2):''));aud=a;showStopAud();
-  if(st0){a.preload='auto';a.addEventListener('loadedmetadata',()=>{if(a.currentTime<st0-0.3)try{a.currentTime=st0}catch(_){}})}
+  stopAudio();const g=playGen;const a=new Audio(url);aud=a;showStopAud();
+  let stopAt=0;
+  const place=()=>{
+    /* the window is in the timing table's own clock. When the shaikh he picked has no word
+       timings of his own, the same absolute position is used: the two recitations are within a
+       fraction of a second of each other on the same ayah, and clamping keeps it inside the clip. */
+    const limit=(a.duration&&isFinite(a.duration))?Math.max(0,a.duration-0.25):null;
+    const s0=startMs>0?startMs/1000:0;
+    stopAt=endMs>0?endMs/1000:0;
+    if(s0>0){if(limit!=null&&s0>limit)return;try{a.currentTime=s0}catch(_){}}
+    if(stopAt>0&&limit!=null&&stopAt>limit)stopAt=limit;
+  };
+  if(startMs>0||endMs>0){
+    a.preload='auto';
+    a.addEventListener('loadedmetadata',()=>{if(a.currentTime<0.2)place()});
+    if(a.readyState>=1)place();
+  }
+  a.addEventListener('timeupdate',()=>{if(stopAt>0&&a.currentTime>=stopAt&&!a.__fin){try{a.pause()}catch(_){};fin(true)}});
   const fin=ok=>{if(g!==playGen)return;if(a.__fin)return;a.__fin=true;aud=null;$('stopaud').style.display='none';syncWake();if(!ok)setMsg('تعذر تشغيل الصوت (تأكد من الإنترنت أو نزّل السورة من الإعدادات)');done&&done(ok)};
   a.onended=()=>fin(true);a.onerror=()=>fin(false);
   const p=a.play();if(p&&p.catch)p.catch(()=>{if(aud===a)fin(false)});
@@ -1543,12 +1615,11 @@ function updateMicStatus(){
 }
 function setUI(){
   const bM=$('btnMain'),t=$('btnMainTxt'),bP=$('btnPause'),bS=$('btnStop'),m=$('msg');
-  /* focus while listening: the range card, the strip, the counter, the big buttons and the tabs
-     all leave the screen, and only the ayat and the two small controls stay. Pausing or finishing
-     puts every one of them back exactly as it was. */
+  /* «اعمل وضع التسميع تاني» + «التركيز بدون ما يخفي التحكم»: while he recites, the header, the
+     strip and the tabs leave the screen and the ayat stay; the whole control row stays with them —
+     استمع، من الكلمة، إيقاف مؤقت، إنهاء، إعادة. */
   const focus=!!(running&&!paused);
   if(document.body.classList.contains('focus')!==focus)document.body.classList.toggle('focus',focus);
-  const fp=$('focusPause');if(fp)fp.textContent=paused?'استكمال':'إيقاف';
   const rb=$('restorebar');
   if(rb){rb.style.display=restoreOffer?'block':'none';
     const rw=$('restoreWhere');
@@ -1591,6 +1662,15 @@ function startSession(){
   if(paused){resumeSession();return}
   if(!canStartRecognition())return;
   stopAudio();errCardHide();sessMap=Object.create(null);ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';if(!parts.length)load();else load();
+  /* v17.58: «قبل ما يبدأ التسميع: ٢ خطأ ونتيجة ٠٪» — load() restores the finished screen of the
+     same range, so starting again brought the old errors and the old report into the new session.
+     A new session begins with nothing counted, and no report on screen. */
+  ended=false;endPos=0;endErrs=[];endReport='';endExtra='';endMsg='';
+  errCount=[];errKeys={};badWords={};showErr=-1;lastErrIdx=-1;maxPos=st.pos;
+  const rp1=$('rep');if(rp1)rp1.style.display='none';
+  const rp2=$('report'),rx2=$('repExtra'),rs2=$('repScore'),rw2=$('repWords'),bt2=$('btnTestMistakes');
+  if(rp2)rp2.innerHTML='';if(rx2)rx2.innerHTML='';if(rs2)rs2.innerHTML='';if(rw2)rw2.innerHTML='';
+  if(bt2)bt2.style.display='none';
   badWords={};resetSpeech();dgReset();running=true;busy=false;paused=false;restoreOffer=false;recStallN=0;syncWake();
   ensureScrollWatch();   /* his first touch must count, even before the first paint */
   startRec();
