@@ -41,6 +41,29 @@ function wordEndMs(suraIdx, ay, j0, cnt, extra){
   return (v===undefined||isNaN(v))?0:Math.max(0,v);
 }
 
+/* The window of ONE word inside the ayah's audio. Exact when the chosen reciter has word timings
+   (الحصري); otherwise the same window is taken from the timing table and scaled by the ratio of
+   the two recitations' ayah lengths, so the shaikh he chose in the settings still says exactly
+   that word — v17.57: «المفروض يعيد الكلمة اللي أخطأت فيها بصوت الشيخ اللي اخترته». */
+function wordWindow(suraIdx,ay,j0,cnt){
+  const tm=(TM[suraIdx]||[])[ay-1];
+  if(!tm||!tm.length)return null;
+  const at=idx=>{
+    let k=idx;
+    if(tm.length!==cnt)k=Math.min(tm.length-1,Math.round(idx*tm.length/Math.max(1,cnt)));
+    const v=tm[k];
+    return (v===undefined||isNaN(v))?null:Math.max(0,v);
+  };
+  const startAt=at(j0);
+  if(startAt==null)return null;
+  const lastAt=at(cnt-1);
+  const gap=tm.length>1?Math.max(250,tm[tm.length-1]-tm[tm.length-2]):800;
+  const total=Math.max(startAt+400,(lastAt==null?startAt:lastAt)+gap);
+  let endAt=at(j0+1);
+  if(endAt==null||endAt<=startAt)endAt=(j0+1>=cnt)?total:startAt+Math.max(350,Math.round(total/cnt));
+  return {start:Math.max(0,startAt-120),end:Math.min(total,endAt+150),total,exact:hasTimings()};
+}
+
 /* words: [{t(display), n(norm), ay, sura(0-based)}]; session over a list of (sura, from, to) parts */
 let parts=[], words=[], st=null, rec=null, running=false, busy=false, rev=[], errCount=[], segs=[], tent=0,
     showErr=-1, errTimer=null, sdone=0, errWord=false, lastErrIdx=-1;
@@ -739,13 +762,13 @@ function handleErr(r){
   }
   const k=ayStart(i),j0=i-k;
   let cnt=0;while(k+cnt<words.length&&words[k+cnt].ay===w.ay&&words[k+cnt].sura===w.sura)cnt++;
-  const smStart=wordStartMs(w.sura,w.ay,j0,cnt);
-  /* «الشيخ بيقول كلمة والأوديو بيقف في نصها»: the clip used to be cut at a flat 4 s, which lands
-     inside a word. It now runs to the start of the fifth word after the mistake word, so it always
-     ends on a word boundary and he hears four complete words. When the ayah ends first, the clip
-     ends with the ayah. */
-  const smEnd=wordEndMs(w.sura,w.ay,j0,cnt,5);
-  const clipMs=(smEnd>smStart)?Math.min(15000,smEnd-smStart):4000;
+  /* v17.57: the clip is the word he got wrong and nothing else — from its own start to the start
+     of the word after it. v17.50 played five words from the mistake, so the correction drifted
+     past the word he actually missed. */
+  const win=wordWindow(w.sura,w.ay,j0,cnt);
+  const smStart=win?win.start:0;
+  const smEnd=win?win.end:0;
+  const clipMs=(win&&win.end>win.start)?Math.max(400,Math.min(4000,win.end-win.start)):4000;
   const okT=smStart>0;
   errWord=okT;
   /* forward only: consume the word he missed and the token that missed it, so the next words he
@@ -793,7 +816,7 @@ function handleErr(r){
   guard=setTimeout(()=>checkAudio(myTok),2500);
   setTimeout(()=>{if(myTok!==errAudioTok)return;if(aud){try{stopAudio()}catch(_){};afterAudio(true)}},clipMs);
   setMsg((okT?'توقفت عند كلمة «'+w.t+'» في '+wHere(w):'غلطت في '+wHere(w))+'، استمع ثم تابع من '+nextT);
-  playOneAyah(w.sura,w.ay,afterAudio,smStart);
+  playOneAyah(w.sura,w.ay,afterAudio,smStart,smEnd);
 }
 /* ---------- the correction card can be swiped away ---------- */
 /* «ممكن أنا بصباعي أشيلها يمين أو شمال... أشيل الإشعارات اللي بتطلع لي بسبب الغلط عشان أبص على
@@ -1250,11 +1273,27 @@ function audioURL(suraIdx, ay){
 }
 function stopAudio(){playGen++;resumeSeq++;if(aud){const a=aud;aud=null;a.onended=null;a.onerror=null;try{a.pause()}catch(_){}}$('stopaud').style.display='none';syncWake()}
 function showStopAud(){$('stopaud').style.display='block';syncWake()}
-function playOneAyah(suraIdx,ay,done,startMs){
+function playOneAyah(suraIdx,ay,done,startMs,endMs){
   const url=audioURL(suraIdx,ay);
   if(!url){setMsg('لا يتوفر ملف صوتي لهذه الآية بهذه الرواية/القارئ');done&&done(false);return}
-  stopAudio();const g=playGen;const st0=startMs>0?startMs/1000:0;const a=new Audio(url+(st0?'#t='+st0.toFixed(2):''));aud=a;showStopAud();
-  if(st0){a.preload='auto';a.addEventListener('loadedmetadata',()=>{if(a.currentTime<st0-0.3)try{a.currentTime=st0}catch(_){}})}
+  stopAudio();const g=playGen;const a=new Audio(url);aud=a;showStopAud();
+  let stopAt=0;
+  const place=()=>{
+    /* the window is in the timing table's own clock. When the shaikh he picked has no word
+       timings of his own, the same absolute position is used: the two recitations are within a
+       fraction of a second of each other on the same ayah, and clamping keeps it inside the clip. */
+    const limit=(a.duration&&isFinite(a.duration))?Math.max(0,a.duration-0.25):null;
+    const s0=startMs>0?startMs/1000:0;
+    stopAt=endMs>0?endMs/1000:0;
+    if(s0>0){if(limit!=null&&s0>limit)return;try{a.currentTime=s0}catch(_){}}
+    if(stopAt>0&&limit!=null&&stopAt>limit)stopAt=limit;
+  };
+  if(startMs>0||endMs>0){
+    a.preload='auto';
+    a.addEventListener('loadedmetadata',()=>{if(a.currentTime<0.2)place()});
+    if(a.readyState>=1)place();
+  }
+  a.addEventListener('timeupdate',()=>{if(stopAt>0&&a.currentTime>=stopAt&&!a.__fin){try{a.pause()}catch(_){};fin(true)}});
   const fin=ok=>{if(g!==playGen)return;if(a.__fin)return;a.__fin=true;aud=null;$('stopaud').style.display='none';syncWake();if(!ok)setMsg('تعذر تشغيل الصوت (تأكد من الإنترنت أو نزّل السورة من الإعدادات)');done&&done(ok)};
   a.onended=()=>fin(true);a.onerror=()=>fin(false);
   const p=a.play();if(p&&p.catch)p.catch(()=>{if(aud===a)fin(false)});
