@@ -13,7 +13,6 @@ const OFFLINE_FILES=[
 ];
 const OFFLINE_LOAD_MS=180000;      /* the 132 MB model is fetched and compiled once, at boot */
 const OFFLINE_JOB_MS=60000;        /* one segment on the engine */
-const OFFLINE_MAX_PENDING=2;       /* segments waiting for the engine: the oldest is dropped */
 const OFFLINE_HEARTBEAT_MS=25000;  /* no result and no queued work this long = a dead engine */
 let localEngine=null;
 let offlineReady=false;
@@ -101,8 +100,7 @@ class LocalSpeechRecognition {
     this.generation=0;
     this.results=[];
     this.pending=Promise.resolve();
-    this.queue=[];
-    this.pumping=false;
+    this.queued=0;
     this.sampleRate=0;
     this.micDetail='';
     this.lastAudioAt=0;
@@ -113,12 +111,9 @@ class LocalSpeechRecognition {
     this.clearSegment();
   }
 
-  get queued(){return this.queue.length}
-
   clearSegment(){
     this.chunks=[];
-    this.preRoll=[];
-    this.preRollSamples=0;
+    this.preRoll=null;
     this.voiceSamples=0;
     this.quietSamples=0;
     this.samples=0;
@@ -127,18 +122,15 @@ class LocalSpeechRecognition {
   async start(){
     const generation=++this.generation;
     this.results=[];
-    this.queue.length=0;
+    this.queued=0;
     this.lastAudioAt=this.lastSegmentAt=this.lastResultAt=Date.now();
     try{
       if(bundledOffline){
         this.sampleRate=16000;
-        /* the microphone must not open before the engine is ready: every segment captured
-           while the 132 MB model was still loading queued up and the session ended as «بطيء» */
-        this._preparing=true;
+        /* v17.56: back to v17.50's behaviour — the microphone opens at the same moment the model
+           starts loading, so pressing ابدأ listens immediately instead of waiting for 132 MB */
         this.engine=loadLocalEngine();
-        await this.engine;
-        if(generation!==this.generation)return;
-        await this.startNative(generation);
+        await Promise.all([this.engine,this.startNative(generation)]);
         return;
       }
       // Start permission and resume within the original press, before model initialization.
@@ -212,7 +204,7 @@ class LocalSpeechRecognition {
     clearInterval(this.heartbeat);
     this.heartbeat=setInterval(()=>{
       if(generation!==this.generation){clearInterval(this.heartbeat);this.heartbeat=null;return}
-      if(this.pumping||this.queue.length){this.lastResultAt=Date.now();return}
+      if(this.queued){this.lastResultAt=Date.now();return}
       const idle=Date.now()-Math.max(this.lastAudioAt||0,this.lastSegmentAt||0,this.lastResultAt||0);
       if(idle<OFFLINE_HEARTBEAT_MS)return;
       this.lastAudioAt=this.lastSegmentAt=this.lastResultAt=Date.now();
@@ -252,27 +244,21 @@ class LocalSpeechRecognition {
     for(const sample of input)power+=sample*sample;
     const voice=Math.sqrt(power/input.length)>0.008;
     if(!voice&&!this.chunks.length){
-      /* keep the half second before he speaks, not one 256 ms chunk: the single chunk
-         clipped the onset of the first word of every segment */
-      this.preRoll.push(new Float32Array(input));
-      this.preRollSamples+=input.length;
-      while(this.preRoll.length>1&&this.preRollSamples-this.preRoll[0].length>=rate*0.5){
-        this.preRollSamples-=this.preRoll.shift().length;
-      }
+      this.preRoll=new Float32Array(input);
       return;
     }
-    if(!this.chunks.length&&this.preRoll.length){
-      for(const chunk of this.preRoll){this.chunks.push(chunk);this.samples+=chunk.length}
-      this.preRoll=[];
-      this.preRollSamples=0;
+    if(!this.chunks.length&&this.preRoll){
+      this.chunks.push(this.preRoll);
+      this.samples+=this.preRoll.length;
     }
     this.chunks.push(new Float32Array(input));
     this.samples+=input.length;
     if(voice){this.quietSamples=0;this.voiceSamples+=input.length}
     else this.quietSamples+=input.length;
-    /* a segment has to come back while he is still near the words he just said: 0.40 s of
-       silence ends it, and six seconds is the ceiling, not twenty */
-    if(this.quietSamples>=rate*0.40||this.samples>=rate*6)this.submit();
+    /* v17.56: the original windows — 0.72 s of silence ends a segment and the ceiling is twenty
+       seconds. v17.51 cut them to 0.40 s and six seconds to answer sooner; on the phone that
+       chopped his recitation mid-word and fed the engine many short fragments. */
+    if(this.quietSamples>=rate*0.72||this.samples>=rate*20)this.submit();
   }
 
   submit(){
@@ -291,35 +277,30 @@ class LocalSpeechRecognition {
       offset+=count;
       if(offset===length)break;
     }
-    /* A slow engine must never end the session. Keep the newest segments and drop the oldest,
-       so the words he just said are the ones that get analysed. */
-    this.queue.push({audio,rate,generation:this.generation});
-    while(this.queue.length>OFFLINE_MAX_PENDING)this.queue.shift();
+    /* v17.56: the original queue. Every segment reaches the engine in order — v17.51 kept only
+       the newest two and threw the rest away, so words he had said were never analysed and came
+       back to him as mistakes. */
+    const generation=this.generation;
+    this.queued++;
     this.lastSegmentAt=Date.now();
-    this.pump();
-    return this.pending;
-  }
-
-  pump(){
-    if(this.pumping)return this.pending;
-    this.pumping=true;
-    const run=async ()=>{
-      while(this.queue.length){
-        const job=this.queue.shift();
-        if(job.generation!==this.generation)continue;
-        const engine=await this.engine;
-        if(job.generation!==this.generation)continue;
-        const text=await engine.recognize(downsample(job.audio,job.rate));
-        if(!text||job.generation!==this.generation)continue;
-        const resultIndex=this.results.length;
-        const result=[{transcript:text}];
-        result.isFinal=true;
-        this.results.push(result);
-        this.lastResultAt=Date.now();
-        this.onresult?.({resultIndex,results:this.results});
-      }
-    };
-    this.pending=run().catch(()=>this.fail('local-model',this.generation)).finally(()=>{this.pumping=false});
+    /* what he can read off the diag panel on his own phone: how much audio went to the engine
+       and how long the engine took over it */
+    this.lastAudioMs=Math.round(audio.length/rate*1000);
+    this.pending=this.pending.then(async ()=>{
+      if(generation!==this.generation)return;
+      const engine=await this.engine;
+      if(generation!==this.generation)return;
+      const decodeAt=Date.now();
+      const text=await engine.recognize(downsample(audio,rate));
+      this.lastDecodeMs=Date.now()-decodeAt;
+      if(!text||generation!==this.generation)return;
+      const resultIndex=this.results.length;
+      const result=[{transcript:text}];
+      result.isFinal=true;
+      this.results.push(result);
+      this.lastResultAt=Date.now();
+      this.onresult?.({resultIndex,results:this.results});
+    }).catch(()=>this.fail('local-model',generation)).finally(()=>{this.queued--});
     return this.pending;
   }
 
@@ -342,7 +323,7 @@ class LocalSpeechRecognition {
   abort(){
     this.generation++;
     clearInterval(this.heartbeat);this.heartbeat=null;
-    this.queue.length=0;this._preparing=false;
+
     this.stopNative();
     this.sampleRate=0;
     if(this.processor){

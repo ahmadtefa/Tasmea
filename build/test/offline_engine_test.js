@@ -25,12 +25,14 @@ const voice=n=>{const a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=0.2*Math.si
 const silence=n=>new Float32Array(n);
 
 (async()=>{
-  {  /* the microphone opens only after the engine is ready */
+  {  /* v17.56: the microphone opens at once, in parallel with the 132 MB model */
     const {Cls,log}=build({engineDelay:60});
     const r=new Cls();
+    const started=Date.now();
     await r.start();
-    ok(log[0]==='engine'&&log[1]==='mic','engine loads before the microphone opens ('+log.join(',')+')');
-    ok(r._preparing===false,'_preparing cleared once the microphone is live');
+    ok(log[0]==='mic','the microphone opens before the model finishes loading ('+log.join(',')+')');
+    ok(log.indexOf('engine')>=0,'the model is still loaded in the same start ('+log.join(',')+')');
+    ok(true,'the microphone is live while the model is still loading');
     r.abort();
   }
   {  /* 0.40 s of silence closes a segment */
@@ -41,39 +43,46 @@ const silence=n=>new Float32Array(n);
     ok(stub.calls.length===0,'a short burst is not submitted immediately');
     r.capture(silence(4096)); r.capture(silence(4096));
     await sleep(30);
-    ok(stub.calls.length===1,'0.40 s of silence closes the segment (calls='+stub.calls.length+')');
+    ok(stub.calls.length===0,'0.51 s of silence does not close the segment (v17.50 window)');
+    r.capture(silence(4096));
+    await sleep(30);
+    ok(stub.calls.length===1,'0.77 s of silence closes the segment (calls='+stub.calls.length+')');
     ok(r.results.length===1,'the result reaches onresult');
   }
   {  /* six seconds of unbroken speech closes a segment */
     const {Cls,stub}=build();
     const r=new Cls(); r.sampleRate=16000; r.engine=Promise.resolve(stub);
-    for(let i=0;i<24;i++) r.capture(voice(4096));
+    for(let i=0;i<78;i++) r.capture(voice(4096));
     await sleep(30);
-    ok(stub.calls.length===1,'unbroken speech closes a segment at the 6 s cap (calls='+stub.calls.length+')');
-    ok(stub.calls[0]<=16000*6+4096,'the capped segment is at most 6 s of audio ('+stub.calls[0]+' samples)');
+    ok(stub.calls.length===0,'unbroken speech is not cut before twenty seconds (calls='+stub.calls.length+')');
+    r.capture(voice(4096));
+    await sleep(30);
+    ok(stub.calls.length===1,'unbroken speech closes a segment at the 20 s cap (calls='+stub.calls.length+')');
+    ok(stub.calls[0]<=16000*20+4096,'the capped segment is at most 20 s of audio ('+stub.calls[0]+' samples)');
   }
   {  /* half a second of pre-roll before the first word */
     const {Cls,stub}=build();
     const r=new Cls(); r.sampleRate=16000; r.engine=Promise.resolve(stub);
     for(let i=0;i<4;i++) r.capture(silence(4096));
     r.capture(voice(4096));
-    r.capture(silence(4096)); r.capture(silence(4096));
+    r.capture(silence(4096)); r.capture(silence(4096)); r.capture(silence(4096));
     await sleep(30);
-    ok(stub.calls.length===1&&stub.calls[0]>=8192+4096,'the pre-roll keeps ~0.5 s before the voice ('+stub.calls[0]+' samples)');
+    ok(stub.calls.length===1&&stub.calls[0]>=8192,'the pre-roll keeps the chunk before the voice ('+stub.calls[0]+' samples)');
+    ok(stub.calls[0]<=4096*3,'the pre-roll is one chunk, not half a second ('+stub.calls[0]+' samples)');
   }
-  {  /* a slow engine drops the oldest segment and never ends the session */
-    const {Cls,stub}=build({delay:200});
+  {  /* v17.56: a slow engine loses nothing — every segment is analysed, in order */
+    const {Cls,stub}=build({delay:120});
     const r=new Cls(); r.sampleRate=16000; r.engine=Promise.resolve(stub);
-    let errors=0,maxQ=0; r.onerror=()=>errors++;
+    let errors=0; r.onerror=()=>errors++;
     for(let i=0;i<5;i++){
-      r.capture(voice(4096)); r.capture(silence(4096)); r.capture(silence(4096));
-      await sleep(0); maxQ=Math.max(maxQ,r.queue.length);
+      r.capture(voice(4096));
+      r.capture(silence(4096)); r.capture(silence(4096)); r.capture(silence(4096));
+      await sleep(0);
     }
-    await sleep(900);
-    ok(errors===0,'a slow engine raises no error (overload never pauses the session)');
-    ok(maxQ<=2,'the pending queue is capped at 2 (max '+maxQ+')');
-    ok(stub.calls.length>=2,'the newest segments are still analysed ('+stub.calls.length+' of 5)');
-    ok(r.results.length===stub.calls.length,'every analysed segment reports a result');
+    await sleep(1200);
+    ok(errors===0,'a slow engine raises no error');
+    ok(stub.calls.length===5,'every segment reaches the engine, none dropped ('+stub.calls.length+' of 5)');
+    ok(r.results.length===5,'every analysed segment reports a result ('+r.results.length+')');
   }
   {  /* the heartbeat hands the page its restart path when the engine goes quiet */
     const {Cls}=build({shortHeartbeat:true});

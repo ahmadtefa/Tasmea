@@ -428,8 +428,6 @@ $('btnStop').onclick=async ()=>{
   }
   finish();
 };
-$('focusPause').onclick=()=>{if(paused)resumeSession();else pauseSession()};
-$('focusStop').onclick=()=>{const b=$('btnStop');if(b)b.click()};
 $('btnReplayAyah').onclick=()=>{replayAyah()};
 /* «تحب تكمل من حيث وقفت؟» */
 $('restoreYes').onclick=()=>{if(paused)resumeSession()};

@@ -262,6 +262,7 @@ function diagUpd(){
  const drb=$('dgReb');if(drb)drb.textContent=micRebuildNote||'لا يوجد';
  const dm=$('dgMiss');if(dm)dm.textContent=diagMiss||'لا يوجد';
  const now=performance.now();
+ const sg=$('dgSeg');if(sg)sg.textContent=(rec&&rec.lastAudioMs!=null)?((rec.lastAudioMs/1000).toFixed(2)+' ث ← '+(rec.lastDecodeMs!=null?rec.lastDecodeMs+' مللي':'—')):'—';
  const rt=$('dgRate');if(rt){const span=Math.min(10000,now-dgStartAt);
    rt.textContent=span>800?((dgPartN_in10()*1000/span).toFixed(1)+' / ث'):'—'}
  const gp=$('dgGap');if(gp)gp.textContent=dgGapN?((dgGapSum/dgGapN).toFixed(0)+' / '+dgGapMax.toFixed(0)+' مللي ثانية'):'—';
@@ -1543,12 +1544,8 @@ function updateMicStatus(){
 }
 function setUI(){
   const bM=$('btnMain'),t=$('btnMainTxt'),bP=$('btnPause'),bS=$('btnStop'),m=$('msg');
-  /* focus while listening: the range card, the strip, the counter, the big buttons and the tabs
-     all leave the screen, and only the ayat and the two small controls stay. Pausing or finishing
-     puts every one of them back exactly as it was. */
-  const focus=!!(running&&!paused);
-  if(document.body.classList.contains('focus')!==focus)document.body.classList.toggle('focus',focus);
-  const fp=$('focusPause');if(fp)fp.textContent=paused?'استكمال':'إيقاف';
+  /* v17.56: the controls stay on screen while he recites, as they were in v17.50 — استمع،
+     من الكلمة، إيقاف مؤقت، إنهاء، إعادة. v17.54 hid them during a session and he missed them. */
   const rb=$('restorebar');
   if(rb){rb.style.display=restoreOffer?'block':'none';
     const rw=$('restoreWhere');

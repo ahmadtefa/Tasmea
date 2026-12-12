@@ -62,7 +62,7 @@ class _TasmeePageState extends State<TasmeePage> with WidgetsBindingObserver {
   int _failStreak = 0;
   int _emptyStreak = 0;
 
-  static const String kShellVer = '1.2.6 (19)';
+  static const String kShellVer = '1.2.7 (20)';
 
   @override
   void initState() {
